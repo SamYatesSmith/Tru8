@@ -608,3 +608,16 @@ a:focus-visible {
   .tru8-halo, .tru8-ring { animation: none; }
   .tru8-go::after { display: none; }
 }
+
+/* scroll-reveal — CSS-only fade-in; no JS required.
+   Content ships visible in HTML so LCP is not blocked on hydration. */
+@keyframes scroll-reveal-in {
+  from { opacity: 0; transform: translateY(12px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.scroll-reveal {
+  animation: scroll-reveal-in 600ms ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .scroll-reveal { animation: none; }
+}
