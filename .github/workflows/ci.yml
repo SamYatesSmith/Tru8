@@ -58,7 +58,7 @@ jobs:
         # The whole suite, not just tests/unit: integration (real Postgres),
         # performance (Redis), the root-level tests and e2e (self-skips
         # without a Stripe test key) had never run in CI before 2026-12-02.
-        run: pytest tests/ -v --tb=short -q
+        run: pytest tests/ -v --tb=short -q -rs  # -rs: every skip reason in the log
         env:
           DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/tru8_test
           REDIS_URL: redis://localhost:6379/0
