@@ -1,7 +1,9 @@
 # Tru8 API - Production Dockerfile (CPU-only PyTorch)
 # Single-stage build to reduce peak memory usage on Railway
 
-FROM python:3.12-slim
+# Base pinned to its multi-arch index digest (P0.6, 2026-12-02): OS patches now
+# arrive as weekly Dependabot docker PRs (tested in CI) instead of silently.
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
 WORKDIR /app
 

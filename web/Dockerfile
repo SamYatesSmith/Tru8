@@ -1,5 +1,7 @@
 # Build stage - runs from project root to access shared/ and web/
-FROM node:20-alpine AS builder
+# Base pinned to its multi-arch index digest (P0.6, 2026-12-02): OS patches now
+# arrive as weekly Dependabot docker PRs (tested in CI) instead of silently.
+FROM node:20-alpine@sha256:fb4cd12c85ee03686f6af5362a0b0d56d50c58a04632e6c0fb8363f609372293 AS builder
 
 WORKDIR /app
 
@@ -50,7 +52,7 @@ WORKDIR /app/web
 RUN npm run build
 
 # Production stage
-FROM node:20-alpine AS runner
+FROM node:20-alpine@sha256:fb4cd12c85ee03686f6af5362a0b0d56d50c58a04632e6c0fb8363f609372293 AS runner
 
 WORKDIR /app
 

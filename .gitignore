@@ -162,3 +162,6 @@ design/preview/
 
 # Outreach recipient lists — third-party contact data, never committed (2026-09-10)
 audit/recipients/
+
+# Local scratch output (P0.6)
+output/
