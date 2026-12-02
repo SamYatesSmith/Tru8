@@ -1,0 +1,286 @@
+#!/usr/bin/env python3
+"""Smoke-test the BUILT backend image's native and ML dependencies (P0.4).
+
+Run inside the running production container by `.github/workflows/images.yml`:
+
+    docker exec <container> python -m scripts.image_smoke
+
+Each check prints one PASS/FAIL line; the exit code is non-zero if any failed.
+These are the things a dependency upgrade (B2, B5, B6, the torch/transformers
+line) can break while every unit test still passes, because the unit tests run
+in a venv rather than this image, mock the model, or skip on missing native
+libraries:
+
+  embedding   SentenceTransformer.encode called DIRECTLY with the service's model
+              name and options. The service itself cannot be used as the probe:
+              `EmbeddingService.embed_text` returns a zero vector on an encode
+              failure and reads the Redis cache first, so "loaded successfully"
+              at boot proves load, not inference. Asserts real 384-d unit vectors
+              and that a paraphrase scores closer than an unrelated sentence.
+  pdf_parse   a generated multi-page PDF through `pdf_evidence`'s own parser
+              (PyPDF2 metadata + pdfplumber page search). The metadata reader
+              swallows exceptions into fallback values, so exact values are
+              asserted, not merely "no exception".
+  images      Image.open + load for every format the upload route accepts.
+  pdf_render  WeasyPrint render with the PRODUCTION url fetcher
+              (`checks._block_pdf_network_fetch`) and the embedded brand fonts:
+              a valid PDF, the external <img> refused, the data: image served.
+  brotli      an httpx Response with `content-encoding: br` decodes (httpx
+              silently skips br when no brotli package is importable).
+
+No network is used except the one-off model download (retried once, so a
+Hugging Face hiccup does not block a deploy).
+"""
+
+from __future__ import annotations
+
+import base64
+import io
+import os
+import sys
+import time
+import traceback
+
+# Run as `python -m scripts.image_smoke` from /app, or as a plain script.
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+RESULTS: list[tuple[str, bool, str]] = []
+
+
+def check(name):
+    def wrap(fn):
+        def run():
+            started = time.time()
+            try:
+                detail = fn() or ""
+                ok = True
+            except Exception as exc:  # noqa: BLE001 — report every failure
+                detail = f"{type(exc).__name__}: {exc}"
+                traceback.print_exc()
+                ok = False
+            took = time.time() - started
+            RESULTS.append((name, ok, detail))
+            print(
+                f"{'PASS' if ok else 'FAIL'} {name} ({took:.1f}s) {detail}", flush=True
+            )
+
+        return run
+
+    return wrap
+
+
+# ── embedding ────────────────────────────────────────────────────────────────
+
+
+def _load_model(model_name: str):
+    from sentence_transformers import SentenceTransformer
+
+    for attempt in (1, 2):
+        try:
+            return SentenceTransformer(model_name)
+        except Exception as exc:  # noqa: BLE001
+            if attempt == 2:
+                raise
+            print(f"  model load failed ({exc}); retrying once in 10s", flush=True)
+            time.sleep(10)
+
+
+def _encode(model, texts):
+    """Same call shape as EmbeddingService.embed_text."""
+    return model.encode(texts, normalize_embeddings=True)
+
+
+@check("embedding")
+def embedding():
+    import numpy as np
+
+    from app.services.embeddings import EmbeddingService
+
+    service = EmbeddingService()
+    model = _load_model(service.model_name)
+    texts = [
+        "The cat sat on the mat.",
+        "A cat was sitting on the rug.",
+        "Interest rates rose by a quarter of a percentage point.",
+    ]
+    vecs = np.asarray(_encode(model, texts), dtype=float)
+
+    assert vecs.shape == (3, service.dimension), f"shape {vecs.shape}"
+    norms = np.linalg.norm(vecs, axis=1)
+    assert np.all(np.abs(norms - 1.0) < 1e-3), f"norms {norms.round(4).tolist()}"
+    para = float(vecs[0] @ vecs[1])
+    unrelated = float(vecs[0] @ vecs[2])
+    assert para > 0.5, f"paraphrase cosine {para:.3f} <= 0.5"
+    assert para - unrelated > 0.2, f"paraphrase {para:.3f} vs unrelated {unrelated:.3f}"
+    return f"model={service.model_name} norms~1 paraphrase={para:.3f} unrelated={unrelated:.3f}"
+
+
+# ── pdf_parse ────────────────────────────────────────────────────────────────
+
+PDF_TITLE = "Annual Rainfall Statistics 2025"
+PDF_AUTHOR = "Office for Weather Records"
+PDF_PAGES = [
+    "Introduction to the national weather records series.",
+    "Annual rainfall in Exampleshire rose to 1200 millimetres in 2025.",
+    "Appendix with station list and methodology notes.",
+]
+
+
+def _hand_built_pdf(page_texts) -> bytes:
+    """A minimal valid PDF with an Info dictionary (as tests/unit/test_p0_pdf_metadata)."""
+    n = len(page_texts)
+    page_ids = [5 + 2 * i for i in range(n)]
+    objects = {
+        1: b"<< /Type /Catalog /Pages 2 0 R >>",
+        2: (
+            b"<< /Type /Pages /Kids ["
+            + b" ".join(f"{p} 0 R".encode() for p in page_ids)
+            + f"] /Count {n} >>".encode()
+        ),
+        3: b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        4: f"<< /Title ({PDF_TITLE}) /Author ({PDF_AUTHOR}) >>".encode(),
+    }
+    for i, text in enumerate(page_texts):
+        page_id, content_id = page_ids[i], page_ids[i] + 1
+        stream = f"BT /F1 11 Tf 40 700 Td ({text}) Tj ET".encode()
+        objects[page_id] = (
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            f"/Resources << /Font << /F1 3 0 R >> >> /Contents {content_id} 0 R >>"
+        ).encode()
+        objects[content_id] = (
+            f"<< /Length {len(stream)} >>\nstream\n".encode() + stream + b"\nendstream"
+        )
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = {}
+    for num in sorted(objects):
+        offsets[num] = len(out)
+        out += f"{num} 0 obj\n".encode() + objects[num] + b"\nendobj\n"
+    xref_at = len(out)
+    size = max(objects) + 1
+    out += f"xref\n0 {size}\n".encode() + b"0000000000 65535 f \n"
+    for num in range(1, size):
+        out += f"{offsets[num]:010d} 00000 n \n".encode()
+    out += (
+        f"trailer\n<< /Size {size} /Root 1 0 R /Info 4 0 R >>\n"
+        f"startxref\n{xref_at}\n%%EOF\n"
+    ).encode()
+    return bytes(out)
+
+
+@check("pdf_parse")
+def pdf_parse():
+    from app.services.pdf_evidence import PDFEvidenceExtractor
+
+    pdf = _hand_built_pdf(PDF_PAGES)
+    extractor = PDFEvidenceExtractor()
+    meta = extractor._extract_pdf_metadata(io.BytesIO(pdf))
+    assert meta["title"] == PDF_TITLE, meta
+    assert meta["author"] == PDF_AUTHOR, meta
+    assert meta["total_pages"] == 3, meta
+
+    matches = extractor._search_pdf_for_claim(io.BytesIO(pdf), PDF_PAGES[1], 3)
+    assert matches, "no passage matched"
+    assert matches[0]["page_number"] == 2, matches[0]
+    assert "1200 millimetres" in matches[0]["text"], matches[0]
+    return "metadata + page-2 passage"
+
+
+# ── images ───────────────────────────────────────────────────────────────────
+
+# The upload route accepts .jpg .jpeg .png .gif .bmp .webp (checks.py).
+IMAGE_FORMATS = ["JPEG", "PNG", "GIF", "BMP", "WEBP"]
+
+
+@check("images")
+def images():
+    from PIL import Image
+
+    opened = []
+    for fmt in IMAGE_FORMATS:
+        buf = io.BytesIO()
+        Image.new("RGB", (32, 16), (10, 120, 200)).save(buf, format=fmt)
+        buf.seek(0)
+        with Image.open(buf) as img:
+            img.load()
+            assert img.format == fmt, f"{fmt} opened as {img.format}"
+            assert img.size == (32, 16), f"{fmt} size {img.size}"
+        opened.append(fmt)
+    return ",".join(opened)
+
+
+# ── pdf_render ───────────────────────────────────────────────────────────────
+
+EXTERNAL = "https://example.com/x.png"
+
+
+@check("pdf_render")
+def pdf_render():
+    import weasyprint
+    from PIL import Image
+
+    from app.api.v1 import checks
+    from app.core.pdf_assets import FONT_FACE_CSS
+
+    buf = io.BytesIO()
+    Image.new("RGB", (4, 4), (0, 128, 0)).save(buf, format="PNG")
+    data_png = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+    seen = []
+
+    def spy(url, *args, **kwargs):
+        try:
+            result = checks._block_pdf_network_fetch(url, *args, **kwargs)
+        except Exception:
+            seen.append((url, "refused"))
+            raise
+        seen.append((url, "served"))
+        return result
+
+    html = (
+        "<!DOCTYPE html><html><head><meta charset='utf-8'>"
+        f"<style>{FONT_FACE_CSS}</style></head><body>"
+        "<h1>Image smoke</h1>"
+        f"<img src='{EXTERNAL}' alt='external'><img src='{data_png}' alt='inline'>"
+        "</body></html>"
+    )
+    pdf = weasyprint.HTML(string=html, url_fetcher=spy).write_pdf()
+
+    assert pdf[:5] == b"%PDF-", pdf[:16]
+    assert (EXTERNAL, "refused") in seen, seen
+    assert not [u for u, o in seen if o == "served" and not u.startswith("data:")], seen
+    assert any(u.startswith("data:image/png") and o == "served" for u, o in seen), seen
+    return f"{len(pdf)} bytes, external refused, {sum(o == 'served' for _, o in seen)} data: served"
+
+
+# ── brotli ───────────────────────────────────────────────────────────────────
+
+
+@check("brotli")
+def brotli_decode():
+    import brotli
+    import httpx
+
+    body = b"<html><body>brotli smoke</body></html>" * 20
+    response = httpx.Response(
+        200,
+        headers={"content-encoding": "br", "content-type": "text/html"},
+        content=brotli.compress(body),
+    )
+    assert response.content == body, f"got {response.content[:40]!r}"
+    return f"{len(body)} bytes decoded"
+
+
+def main() -> int:
+    for run in (embedding, pdf_parse, images, pdf_render, brotli_decode):
+        run()
+    failed = [name for name, ok, _ in RESULTS if not ok]
+    print(
+        f"IMAGE SMOKE: {len(RESULTS) - len(failed)}/{len(RESULTS)} passed"
+        + (f"; FAILED: {', '.join(failed)}" if failed else ""),
+        flush=True,
+    )
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

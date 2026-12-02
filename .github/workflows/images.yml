@@ -1,0 +1,314 @@
+name: Images
+
+# Build and boot the REAL deploy images (P0.4, audit/2026-12-02_p0_safety_net_design.md).
+#
+# ci.yml tests the code in a venv; Railway ships a Docker image. Native
+# libraries (Pango/Cairo for WeasyPrint, libvips for sharp, libwebp in Pillow),
+# the CPU torch wheel, the model download and the entrypoint's migration logic
+# exist only in the image, so only this workflow can see a dependency phase
+# break them.
+#
+# The workflow ALWAYS runs (no workflow-level `paths:`), so its run and the
+# `images (result)` job always report: a skipped workflow is not a passing
+# check. Path filtering is per job, decided by the `changes` job.
+
+on:
+  push:
+    # ci/** runs the full CI on a branch before anything reaches main (which
+    # Railway deploys). Pushing ci/** deploys nothing: one Railway environment,
+    # no PR environments, no branch in either railway.toml (2026-12-02).
+    branches: [main, 'ci/**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: images-${{ github.ref }}
+  # Never cancel on main: Railway's "Wait for CI" treats a cancelled run as a
+  # blocker unless another workflow on the commit succeeded.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+      web: ${{ steps.filter.outputs.web }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Which images does this change touch?
+        id: filter
+        # push to main: the pushed commits. Any other branch: everything the
+        # branch changes against main, so an empty retrigger commit still
+        # rebuilds. PR: the PR's diff. workflow_dispatch, or anything that
+        # cannot be diffed: build both (fail-safe — never silently skip).
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BEFORE: ${{ github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          both() {
+            echo "Building both images: $1"
+            { echo "backend=true"; echo "web=true"; } >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+          zero=0000000000000000000000000000000000000000
+          case "$EVENT" in
+            pull_request) range="$PR_BASE...HEAD" ;;
+            push)
+              if [ "$REF" = refs/heads/main ] && [ -n "$BEFORE" ] && [ "$BEFORE" != "$zero" ]; then
+                range="$BEFORE..HEAD"
+              else
+                base=$(git merge-base origin/main HEAD) || both "no merge-base with main"
+                range="$base..HEAD"
+              fi ;;
+            *) both "event $EVENT" ;;
+          esac
+          files=$(git diff --name-only "$range") || both "cannot diff $range"
+          echo "Changed files ($range):"; echo "$files" | sed 's/^/  /'
+          wf='^\.github/(workflows/images\.yml|scripts/image_boot\.sh)$'
+          backend=false; web=false
+          grep -Eq "^backend/|$wf" <<< "$files" && backend=true
+          grep -Eq "^web/|^shared/|^package(-lock)?\.json$|^\.dockerignore$|$wf" <<< "$files" && web=true
+          echo "backend=$backend web=$web"
+          { echo "backend=$backend"; echo "web=$web"; } >> "$GITHUB_OUTPUT"
+
+  backend:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    services:
+      postgres:
+        # = production (Railway postgres-ssl:18) and ci.yml
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: tru8
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      IMAGE: tru8-backend:ci
+      LOGS: ${{ github.workspace }}/image-logs
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the image (as Railway does — context backend/, backend/Dockerfile)
+        run: docker build -t "$IMAGE" backend
+
+      - name: pip freeze of the image
+        # Feeds P0.5's audit of what actually ships (torch included).
+        run: |
+          mkdir -p "$LOGS"
+          docker run --rm --entrypoint pip "$IMAGE" freeze > "$LOGS/pip-freeze.txt"
+          wc -l "$LOGS/pip-freeze.txt"
+
+      - name: Runtime environment (dummy secrets only)
+        # ENVIRONMENT=production is the image default; set explicitly anyway.
+        # config.py requires DATABASE_URL, SECRET_KEY and the three CLERK_*
+        # settings; nothing else refuses boot in production (no DSN = Sentry
+        # skipped). DATABASE_URL uses Railway's plain postgresql:// form so the
+        # +asyncpg normalisation in config.py and alembic/env.py is exercised.
+        # The Clerk publishable key is well-formed (base64 of
+        # "ci-dummy.clerk.accounts.dev$"), as in ci.yml.
+        run: |
+          cat > "$RUNNER_TEMP/api.env" <<'EOF'
+          ENVIRONMENT=production
+          DATABASE_URL=postgresql://postgres:postgres@localhost:5432/tru8
+          REDIS_URL=redis://localhost:6379/0
+          SECRET_KEY=images-ci-dummy-not-a-secret
+          CLERK_SECRET_KEY=sk_test_images_ci_dummy
+          CLERK_PUBLISHABLE_KEY=pk_test_Y2ktZHVtbXkuY2xlcmsuYWNjb3VudHMuZGV2JA==
+          CLERK_JWT_ISSUER=https://ci-dummy.clerk.accounts.dev
+          PORT=8000
+          EOF
+          sed -i 's/^ *//' "$RUNNER_TEMP/api.env"
+          echo "GIT_COMMIT_SHA=$GITHUB_SHA" >> "$RUNNER_TEMP/api.env"
+          # The model cache as a named volume, like Railway's: boot 1 downloads
+          # into it, boot 2 must find it cached.
+          docker volume create tru8-models
+
+      - name: Boot 1 — fresh database (create_all + stamp, model download)
+        run: bash .github/scripts/image_boot.sh boot api1
+
+      - name: Boot 1 — log assertions
+        run: |
+          bash .github/scripts/image_boot.sh assert-logs api1 \
+            --must "Fresh database: base tables created." \
+            --must "Alembic stamped to HEAD" \
+            --must "All models downloaded successfully!" \
+            --must "[STARTUP] Embedding model loaded successfully"
+
+      - name: Boot 2 — same database (alembic upgrade path, cached models)
+        run: |
+          docker stop -t 30 api1
+          docker logs api1 > "$LOGS/api1.log" 2>&1
+          bash .github/scripts/image_boot.sh boot api2
+
+      - name: Boot 2 — log assertions
+        run: |
+          bash .github/scripts/image_boot.sh assert-logs api2 \
+            --must "Existing database: tables already present." \
+            --must "Models already cached on volume" \
+            --must "[STARTUP] Embedding model loaded successfully" \
+            --must-not "Alembic stamped to HEAD"
+
+      - name: Database is at the Alembic head
+        run: |
+          revs() { docker exec api2 python -m alembic "$1" 2>/dev/null | awk '$2 == "(head)" {print $1}' | sort; }
+          current=$(revs current)
+          heads=$(revs heads)
+          echo "current: $current"; echo "heads:   $heads"
+          [ -n "$heads" ] && [ "$current" = "$heads" ]
+
+      - name: Image smoke (inference, PDF parse/render, image codecs, brotli)
+        run: docker exec api2 python -m scripts.image_smoke
+
+      - name: Container logs
+        if: always()
+        run: |
+          mkdir -p "$LOGS"
+          for c in api1 api2; do
+            docker logs "$c" > "$LOGS/$c.log" 2>&1 || continue
+            echo "::group::$c logs"; cat "$LOGS/$c.log"; echo "::endgroup::"
+          done
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-image
+          path: image-logs/
+          if-no-files-found: ignore
+
+  web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      IMAGE: tru8-web:ci
+      # Well-formed dummy (base64 of "ci-dummy.clerk.accounts.dev$"): Clerk
+      # parses it at build and in middleware. See ci.yml.
+      CLERK_PK: pk_test_Y2ktZHVtbXkuY2xlcmsuYWNjb3VudHMuZGV2JA==
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the image (as Railway does — repo root context, web/Dockerfile)
+        run: |
+          docker build -f web/Dockerfile -t "$IMAGE" \
+            --build-arg NEXT_PUBLIC_API_URL=http://localhost:8000 \
+            --build-arg NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY="$CLERK_PK" \
+            --build-arg NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_ci_dummy \
+            --build-arg NEXT_PUBLIC_STRIPE_PRICE_ID_CONSOLE=price_ci_dummy \
+            --build-arg NEXT_PUBLIC_STRIPE_PRICE_ID_CONSOLE_ANNUAL=price_ci_dummy_annual \
+            --build-arg NEXT_PUBLIC_SUBSCRIPTIONS_ENABLED=false \
+            .
+
+      - name: Run the image
+        # clerkMiddleware runs on / and needs a secret key at runtime.
+        run: |
+          docker run -d --name web -p 3000:3000 \
+            -e CLERK_SECRET_KEY=sk_test_images_ci_dummy \
+            -e NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY="$CLERK_PK" \
+            "$IMAGE"
+          for i in $(seq 1 24); do
+            curl -s -o /dev/null http://localhost:3000/ && exit 0
+            [ "$(docker inspect -f '{{.State.Running}}' web)" = true ] || { echo "container exited"; exit 1; }
+            sleep 5
+          done
+          echo "no answer on :3000 within 120 s"; exit 1
+
+      - name: HTTP checks
+        run: |
+          base=http://localhost:3000
+          fails=0
+          ok()  { echo "PASS $1"; }
+          bad() { echo "FAIL $1"; fails=$((fails+1)); }
+
+          code=$(curl -s -o /dev/null -w '%{http_code}' "$base/" || true)
+          [ "$code" = 200 ] && ok "GET / -> 200" || bad "GET / -> $code (want 200)"
+
+          # W1 regression guard: the image optimiser must stay OFF (sharp/libvips
+          # RCEs reachable unauthenticated). With images.unoptimized it 404s.
+          code=$(curl -s -o /dev/null -w '%{http_code}' "$base/_next/image?url=%2Ficon-192.png&w=64&q=75" || true)
+          [ "$code" = 404 ] && ok "/_next/image -> 404" || bad "/_next/image -> $code (want 404: optimiser must be off)"
+
+          read -r code type < <(curl -s -o /dev/null -w '%{http_code} %{content_type}' "$base/icon-192.png")
+          [ "$code" = 200 ] && [ "$type" = image/png ] && ok "/icon-192.png -> 200 image/png" \
+            || bad "/icon-192.png -> $code $type (want 200 image/png)"
+
+          # The middleware is the only auth gate (W3 renames it).
+          code=$(curl -s -o /dev/null -D dash.h -w '%{http_code}' "$base/dashboard" || true)
+          loc=$(awk 'tolower($1) == "location:" {print $2}' dash.h | tr -d '\r')
+          echo "  /dashboard: $code Location=$loc"
+          if [[ "$code" =~ ^30[1278]$ ]] && [[ "$loc" =~ ^(https?://[^/]+)?/\?auth_redirect=true(&|$) ]]; then
+            ok "signed-out /dashboard -> redirect to /?auth_redirect=true"
+          else
+            bad "signed-out /dashboard -> $code $loc (want redirect to /?auth_redirect=true)"
+          fi
+
+          curl -s -o og.png -w '%{http_code} %{content_type}\n' "$base/api/og/default" > og.meta || true
+          read -r code type < og.meta
+          magic=$(head -c 8 og.png | od -An -tx1 | tr -d ' \n')
+          [ "$code" = 200 ] && [ "$type" = image/png ] && [ "$magic" = 89504e470d0a1a0a ] \
+            && ok "/api/og/default -> 200 image/png ($(stat -c %s og.png) bytes)" \
+            || bad "/api/og/default -> $code $type magic=$magic (want 200 PNG)"
+
+          echo "$fails failure(s)"
+          [ "$fails" = 0 ]
+
+      - name: sharp in the standalone output (informational)
+        if: always()
+        run: |
+          found=$(docker run --rm --entrypoint sh "$IMAGE" -c \
+            "find /app -maxdepth 5 -type d \( -path '*/node_modules/sharp' -o -path '*/node_modules/@img/sharp-*' \) 2>/dev/null")
+          if [ -n "$found" ]; then echo "sharp IS in the standalone output:"; echo "$found"; else echo "sharp is NOT in the standalone output"; fi
+
+      - name: Container logs
+        if: always()
+        run: docker logs web 2>&1 || true
+
+  result:
+    # One stable check name for branch protection / "Wait for CI": passes when
+    # every image job passed or was legitimately skipped by the path filter.
+    name: images (result)
+    needs: [changes, backend, web]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          CHANGES: ${{ needs.changes.result }}
+          BACKEND: ${{ needs.backend.result }}
+          WEB: ${{ needs.web.result }}
+        run: |
+          echo "changes=$CHANGES backend=$BACKEND web=$WEB"
+          [ "$CHANGES" = success ] || exit 1
+          for r in "$BACKEND" "$WEB"; do
+            case "$r" in success|skipped) ;; *) exit 1 ;; esac
+          done
