@@ -23,7 +23,8 @@
   - **P0.1 `d98134c`:** web typecheck in CI, npm cache keyed on the root lock, stale `web/` + `shared/` lockfiles deleted, guard proven red by a mutation run.
   - **P0.2 `bee1c44`..`c7ec529`:** CI runs the WHOLE backend suite (was `tests/unit` only) on Postgres **18** = prod; every skip reason printed (all opt-in/environmental). 4,868 passed.
   - **P0.3 `752b68b`..`527f734`:** behaviour pins where the upgrades bite: upload contract, image formats, PDF metadata, PDF export never fetches, Stripe webhooks (incl. refund + 2 strict xfails that flip at B9), JSON without Content-Type, Sentry PII scrubbing via `build_sentry_options()`. 4,898 passed, 2 xfailed.
-  - **Next: P0.4** (Docker image smoke tests), then P0.5 (Dependabot + weekly audit), P0.6 (pinning, least-privilege CI). Then founder switches on Railway "Wait for CI".
+  - **P0.4 `69bc639`..`928ff3c`:** `images.yml` builds + boots the real backend image twice (fresh + existing DB, log assertions, `alembic current == heads`) and runs `scripts/image_smoke.py` (direct embedding inference, PDF, image formats, WeasyPrint fetcher, brotli); builds + serves the web image (`/_next/image` must 404). Three mutation runs proved each check goes red. Prod healthy on `928ff3c`.
+  - **Next: P0.5** (Dependabot config + weekly audit job), then P0.6 (pinning, least-privilege CI). ⚠️ **B3 (models baked into the image) must ship BEFORE the founder switches on Railway "Wait for CI"** — today every boot re-downloads from Hugging Face (issues #27/#28).
   - ⚠️ GitHub Actions was registering push runs up to an hour late on 2026-12-02: a missing run is not a skipped trigger; wait or push an empty commit.
 - Detail: [2026-12-02 codebase review](2026-12-02_codebase_review.md). The 2026-11-03 founder actions below are still open.
 
