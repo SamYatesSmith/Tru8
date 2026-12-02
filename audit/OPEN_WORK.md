@@ -15,7 +15,8 @@
 ## ▶ 2026-12-02 — REVIEW AFTER THE NOVEMBER GAP: START HERE
 - **`gemini-3.7-flash` retired 2026-10-08; Google routes every call to `gemini-3.8-flash`.** Mapping + echo link + cited source + relationship review + originator review have run unmeasured since. Paid re-measure owed (founder approval), then string swap + `cost_constants` row. Flash price doubles 2027-01-01.
 - **OpenAI fallback `gpt-4o-mini-2024-07-18` / `gpt-4o` shut down 2027-01-14.**
-- **Security remediation plan rev 3 (independently reviewed): [security fix plan](2026-12-02_security_fix_plan.md).** Day 1 = W1 (`images.unoptimized` closes the unauthenticated image RCE) + B1a (brotli, certifi, python-multipart). Then P0 safety net — **CI tests Next 14.2.13 while prod runs 14.2.35** (stale `web/package-lock.json`); hard blocker before any web upgrade. Awaiting founder approval to build.
+- **Security remediation plan rev 3 (independently reviewed): [security fix plan](2026-12-02_security_fix_plan.md).** ✅ **W1 + B1a LIVE 2026-12-02 (`1a96ac6`, prod `2be01fb`, CI green):** prod `/_next/image` → 404, pages serve images direct; brotli 1.2.1 / certifi 2026.11.20 / python-multipart 0.0.34 deployed, health OK, unauthenticated upload → 403, `/mcp/` tools/list OK. Owed: one paid live check (brotli path end to end). **Next: P0 safety net** — **CI tests Next 14.2.13 while prod runs 14.2.35** (stale `web/package-lock.json`); hard blocker before any web upgrade.
+- **Issues found along the way: [issues log](2026-12-02_issues_log.md)** (founder-requested running list). Biggest new one: local tests had been running in a machine-wide Python 100/173 packages off the lock — now `backend/.venv`.
 - **Usage unknown** until `usage_report.py` runs on prod.
 - Detail: [2026-12-02 codebase review](2026-12-02_codebase_review.md). The 2026-11-03 founder actions below are still open.
 
