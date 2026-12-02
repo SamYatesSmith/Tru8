@@ -64,7 +64,10 @@ jobs:
           case "$EVENT" in
             pull_request) range="$PR_BASE...HEAD" ;;
             push)
-              if [ "$REF" = refs/heads/main ] && [ -n "$BEFORE" ] && [ "$BEFORE" != "$zero" ]; then
+              if [ "$REF" = refs/heads/main ]; then
+                # No usable "before" on main (branch just created): diffing
+                # against merge-base(main, HEAD) = HEAD would build nothing.
+                { [ -n "$BEFORE" ] && [ "$BEFORE" != "$zero" ]; } || both "push to main with no previous commit"
                 range="$BEFORE..HEAD"
               else
                 base=$(git merge-base origin/main HEAD) || both "no merge-base with main"
