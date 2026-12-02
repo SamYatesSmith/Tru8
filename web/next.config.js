@@ -13,6 +13,14 @@ const nextConfig = {
   reactStrictMode: true,
   output: 'standalone',
   images: {
+    // Security 2026-12-02 (audit/2026-12-02_security_fix_plan.md, W1): the
+    // image optimiser (/_next/image) is OFF. On Next 14.2.35 it hands fetched
+    // bytes to sharp before its SVG check, which exposes the libvips/librsvg
+    // and libheif RCEs (GHSA-2464-fhr4-w9xw, GHSA-2xp9-vwfh-vxw4) to any
+    // unauthenticated caller. With `unoptimized` the route 404s. Cost: our
+    // three local PNGs ship as-is and the Clerk avatar loads direct from
+    // img.clerk.com (CSP already allows img-src https:). Revisit at Next 16.
+    unoptimized: true,
     remotePatterns: [
       {
         protocol: 'https',

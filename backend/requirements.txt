@@ -1,7 +1,7 @@
 # Core
-fastapi==0.115.6  # Updated from 0.109.0 (CVE fix, includes starlette 0.41.2)
+fastapi==0.115.6  # Updated from 0.109.0 (CVE fix; resolves starlette 0.41.3 — see constraints.txt)
 uvicorn[standard]==0.27.0
-python-multipart==0.0.18  # Updated from 0.0.6 (CVE-2024-24762, CVE-2024-53981)
+python-multipart==0.0.34  # 2026-12-02: 0.0.18 had 6 high DoS advisories reachable pre-auth via /checks/upload (audit/2026-12-02_security_fix_plan.md B1a)
 pydantic==2.13.5  # Pinned 2026-10-09 to the live container. pydantic 2.14.0 removed
                   # _typing_extra.eval_type_backport, which mcp 1.12.4 imports at startup:
                   # an unpinned rebuild crash-looped and failed its healthcheck.
