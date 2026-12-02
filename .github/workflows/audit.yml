@@ -1,0 +1,168 @@
+name: Audit
+
+# Weekly supply-chain watch (P0.5, audit/2026-12-02_p0_safety_net_design.md).
+#
+# deps:  pip-audit (backend/constraints.txt + the Dockerfile's torch pins) and
+#        npm audit (root lock, runtime deps) judged against
+#        .github/vuln-allowlist.yml by .github/scripts/vuln_audit.py. FAILS on
+#        an uncovered HIGH/CRITICAL advisory or an allowlist entry past its
+#        review_by date.
+# trivy: OS + library scan of both deploy images. REPORT-ONLY for now.
+#
+# Runs on schedule, never on a push to main, so Railway's "Wait for CI" never
+# waits on it (an advisory published overnight must not block a deploy).
+
+on:
+  schedule:
+    # Mondays 06:00 UTC: findings land at the start of the week.
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+  push:
+    # ci/** only, and only when the audit itself changes, so the job can be
+    # iterated on a branch. Pushing ci/** deploys nothing: one Railway
+    # environment, no PR environments, no branch in either railway.toml
+    # (2026-12-02).
+    branches: ['ci/**']
+    paths:
+      - .github/workflows/audit.yml
+      - .github/scripts/vuln_audit.py
+      - .github/vuln-allowlist.yml
+
+permissions:
+  contents: read
+
+jobs:
+  deps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install audit tools
+        # Not the backend's requirements: the audit reads the pins, it does
+        # not install them (no torch download).
+        run: python -m pip install --quiet 'pip-audit==2.10.1' 'PyYAML==6.0.3'
+
+      - name: Python input (constraints.txt + Dockerfile torch pins)
+        run: python .github/scripts/vuln_audit.py python-input --out "$RUNNER_TEMP/py-audit.txt"
+
+      - name: pip-audit
+        # Exit 1 just means "vulnerabilities found"; the check step judges
+        # them. A run that produced no JSON fails the check step instead.
+        run: |
+          pip-audit -r "$RUNNER_TEMP/py-audit.txt" --no-deps --disable-pip \
+            --progress-spinner off --format json -o "$RUNNER_TEMP/pip-audit.json" || true
+          test -s "$RUNNER_TEMP/pip-audit.json"
+
+      - name: npm audit (runtime dependencies, root workspace lock)
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm audit --omit=dev --json > "$RUNNER_TEMP/npm-audit.json" || true
+          test -s "$RUNNER_TEMP/npm-audit.json"
+
+      - name: Judge against the allowlist
+        run: |
+          python .github/scripts/vuln_audit.py check \
+            --pip-json "$RUNNER_TEMP/pip-audit.json" \
+            --npm-json "$RUNNER_TEMP/npm-audit.json" \
+            --npm-lock package-lock.json \
+            --allowlist .github/vuln-allowlist.yml \
+            --json-out "$RUNNER_TEMP/findings.json"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dependency-audit
+          path: |
+            ${{ runner.temp }}/py-audit.txt
+            ${{ runner.temp }}/pip-audit.json
+            ${{ runner.temp }}/npm-audit.json
+            ${{ runner.temp }}/findings.json
+          if-no-files-found: ignore
+
+  trivy:
+    # REPORT-ONLY (exit-code 0) for the first month: the base images carry OS
+    # findings nobody has triaged yet, and P0.6 pins the bases by digest.
+    # REVISIT 2027-01-02: triage, then make HIGH/CRITICAL fail (with its own
+    # allowlist) or record why not.
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [backend, web]
+    env:
+      TRIVY_VERSION: 0.76.2
+      # sha256 of trivy_0.76.2_Linux-64bit.tar.gz, checked against the
+      # release's checksums file and a local download on 2026-12-02. Pinned
+      # here, not via aquasecurity/trivy-action, because a scanner runs with
+      # the job's token: a moved tag or replaced asset must fail, not run.
+      TRIVY_SHA256: bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install trivy (pinned version + checksum)
+        run: |
+          f="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$f" "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/$f"
+          echo "$TRIVY_SHA256  $RUNNER_TEMP/$f" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/trivy"
+          tar -xzf "$RUNNER_TEMP/$f" -C "$RUNNER_TEMP/trivy" trivy
+          "$RUNNER_TEMP/trivy/trivy" --version
+
+      - name: Build the image (as images.yml / Railway do)
+        run: |
+          if [ "${{ matrix.image }}" = backend ]; then
+            docker build -t tru8-backend:audit backend
+          else
+            pk=pk_test_Y2ktZHVtbXkuY2xlcmsuYWNjb3VudHMuZGV2JA==
+            docker build -f web/Dockerfile -t tru8-web:audit \
+              --build-arg NEXT_PUBLIC_API_URL=http://localhost:8000 \
+              --build-arg NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY="$pk" \
+              --build-arg NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_ci_dummy \
+              --build-arg NEXT_PUBLIC_STRIPE_PRICE_ID_CONSOLE=price_ci_dummy \
+              --build-arg NEXT_PUBLIC_STRIPE_PRICE_ID_CONSOLE_ANNUAL=price_ci_dummy_annual \
+              --build-arg NEXT_PUBLIC_SUBSCRIPTIONS_ENABLED=false \
+              .
+          fi
+          docker save "tru8-${{ matrix.image }}:audit" -o "$RUNNER_TEMP/image.tar"
+          docker image rm "tru8-${{ matrix.image }}:audit"
+          docker builder prune -af > /dev/null
+          ls -lh "$RUNNER_TEMP/image.tar"
+
+      - name: Scan (tarball via --input, no docker.sock)
+        run: |
+          t="$RUNNER_TEMP/trivy/trivy"
+          common=(image --input "$RUNNER_TEMP/image.tar" --scanners vuln
+                  --ignore-unfixed --severity HIGH,CRITICAL --exit-code 0 --no-progress)
+          "$t" "${common[@]}" --format json -o "$RUNNER_TEMP/trivy.json"
+          "$t" convert --format table "$RUNNER_TEMP/trivy.json"
+          python3 - "$RUNNER_TEMP/trivy.json" "${{ matrix.image }}" >> "$GITHUB_STEP_SUMMARY" <<'EOF'
+          import json, sys, collections
+          doc = json.load(open(sys.argv[1]))
+          rows = collections.Counter()
+          for r in doc.get("Results") or []:
+              for v in r.get("Vulnerabilities") or []:
+                  rows[(r.get("Class", "?"), v["Severity"])] += 1
+          print(f"## Trivy (report-only): {sys.argv[2]} image\n")
+          print("| class | severity | findings (fixable) |\n|---|---|---|")
+          for (cls, sev), n in sorted(rows.items()):
+              print(f"| {cls} | {sev} | {n} |")
+          if not rows:
+              print("| - | - | 0 |")
+          EOF
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trivy-${{ matrix.image }}
+          path: ${{ runner.temp }}/trivy.json
+          if-no-files-found: ignore

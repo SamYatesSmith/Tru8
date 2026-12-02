@@ -1,0 +1,165 @@
+# Accepted HIGH/CRITICAL advisories, read by .github/scripts/vuln_audit.py
+# (weekly job .github/workflows/audit.yml; design: audit/2026-12-02_p0_safety_net_design.md P0.5).
+#
+# The audit FAILS on any HIGH/CRITICAL advisory not covered here, and on any
+# entry whose review_by date has passed. Entries that match nothing are
+# reported as stale (warning only) - delete them.
+#
+# Two kinds of entry, each with reason, phase and review_by:
+#   packages:   ecosystem + name + EXACT installed version. Covers every
+#               advisory on that version. When the pin moves the entry stops
+#               matching, so the new version is judged from scratch.
+#   advisories: one advisory, matched on its id OR any alias (GHSA/CVE/PYSEC);
+#               optional ecosystem + package narrow it. For one-off accepted
+#               risks that outlive a version bump.
+#
+# "phase" names the step in audit/2026-12-02_security_fix_plan.md (rev 3) that
+# removes the risk. review_by = when that phase should realistically be live;
+# when it passes, the job goes red until someone re-triages. Nothing
+# HIGH/CRITICAL is dated later than 2027-01-31.
+#
+# Seeded 2026-12-02 from a real run: pip-audit on backend/constraints.txt +
+# the Dockerfile's torch pins (167 advisories / 15 packages) and
+# `npm audit --omit=dev` on the root lock (82 advisories / 27 package
+# versions). Packages with only MODERATE/LOW advisories need no entry (they
+# are reported, never fail): bleach, pypdf2, opentelemetry-api, dompurify,
+# satori, terser, fflate, glob, minimatch, @opentelemetry/*, @babel/core,
+# baseline-browser-mapping.
+
+packages:
+  # ---- Python (backend/constraints.txt + backend/Dockerfile) --------------
+  - ecosystem: pypi
+    name: pillow
+    version: 10.3.0
+    reason: Only Image.open header reads on signed-in uploads (ingest.py); bump to 13.0.0 + formats= allowlist
+    phase: B2
+    review_by: 2026-12-11
+  - ecosystem: pypi
+    name: nltk
+    version: 3.10.3
+    reason: Not imported by our code (plan §0); housekeeping bump to 3.10.4 (fixes all, incl. the critical)
+    phase: B2
+    review_by: 2026-12-11
+  - ecosystem: pypi
+    name: protobuf
+    version: 4.25.9
+    reason: Leaves the lock with onnxruntime + OpenTelemetry removal (GHSA-7gcm)
+    phase: B3
+    review_by: 2026-12-11
+  - ecosystem: pypi
+    name: mcp
+    version: 1.12.4
+    reason: Mostly unreachable (stateless transport, no MCP client/OAuth); framework set moves to 1.30.0
+    phase: B4
+    review_by: 2026-12-18
+  - ecosystem: pypi
+    name: starlette
+    version: 0.41.3
+    reason: Form-limit bypass on /checks/upload (hole #3) - B1b guard first, then Starlette 1.10.0
+    phase: B4
+    review_by: 2026-12-18
+  - ecosystem: pypi
+    name: pyjwt
+    version: 2.8.0
+    reason: JWKS refetch amplification (hole #6); algorithms fixed RS256/ES256. -> 2.15.1. NOTE PYSEC-2025-183 (disputed, no fix) will need an advisory entry after B4
+    phase: B4
+    review_by: 2026-12-18
+  - ecosystem: pypi
+    name: weasyprint
+    version: 62.3
+    reason: Network fetch blocked, no Ghostscript (plan §0 #12); 70.0 with URLFetcher rewrite. GHSA-jhhc (moderate) has no fix
+    phase: B5
+    review_by: 2026-12-18
+  - ecosystem: pypi
+    name: torch
+    version: 2.5.1
+    reason: No torch.load in our code, one fixed hub model (plan §0 #11). B3 pins the model revision + HF_HUB_OFFLINE; B8 upgrades or replaces the stack
+    phase: B8 (B3 mitigates)
+    review_by: 2027-01-08
+  - ecosystem: pypi
+    name: sentence-transformers
+    version: 2.3.1
+    reason: GHSA-jhr6 (critical) needs a malicious hub model; B3 pins the revision + offline, B8 upgrades/replaces
+    phase: B8 (B3 mitigates)
+    review_by: 2027-01-08
+  - ecosystem: pypi
+    name: transformers
+    version: 4.57.6
+    reason: Model-loading RCEs need an attacker-chosen model; B3 pins + offline. Some have no fix at all - B8 option B removes transformers
+    phase: B8 (B3 mitigates)
+    review_by: 2027-01-08
+  - ecosystem: pypi
+    name: filelock
+    version: 3.32.3
+    reason: Triaged NOT reachable in plan §0 [R11] (local-lock / Windows only). Not scheduled; fixed in 4.2.1
+    phase: ACCEPTED (plan §0, not reachable) - no phase
+    review_by: 2027-01-02
+  - ecosystem: pypi
+    name: soupsieve
+    version: "2.10"
+    reason: >-
+      PLAN GAP - not in the security plan. GHSA-mmhr (HIGH, fixed 4.0.0) is
+      polynomial time in document nesting depth for descendant-combinator
+      selectors; GHSA-6655 (HIGH, 3.0.2) is selector-regex backtracking.
+      Our backend code makes no bs4 .select() call (checked 2026-12-02), so
+      likely unreachable unless a third-party library selects on fetched HTML.
+    phase: UNPLANNED - founder
+    review_by: 2026-12-16
+
+  # ---- npm (root package-lock.json, --omit=dev) ---------------------------
+  - ecosystem: npm
+    name: next
+    version: 14.2.35
+    reason: Image-optimiser RCEs (2464, 2xp9) closed by W1 (images.unoptimized, guarded in images.yml); RSC DoS highs only fixed by Next 16; Server Actions/i18n/rewrites/WebSocket/Windows advisories not reachable (plan §0)
+    phase: W3 (W1 done)
+    review_by: 2027-01-15
+  - ecosystem: npm
+    name: postcss
+    version: 8.4.31
+    reason: Next 14's own nested copy (node_modules/next/node_modules/postcss); build-time source-map reads only; leaves with Next 16
+    phase: W3
+    review_by: 2027-01-15
+  - ecosystem: npm
+    name: "@sentry/nextjs"
+    version: 10.53.1
+    reason: GHSA-mchm tunnel-route bypass - no tunnelRoute configured (plan §0); -> ^10.78.0
+    phase: W2
+    review_by: 2026-12-11
+  - ecosystem: npm
+    name: sharp
+    version: 0.33.5
+    reason: libvips/libheif/librsvg - unreachable while W1 keeps the optimiser off; -> ^0.35.6 (defence in depth)
+    phase: W2
+    review_by: 2026-12-11
+  - ecosystem: npm
+    name: brace-expansion
+    version: 5.0.6
+    reason: Transitive (@sentry/node -> @fastify/otel, @sentry/bundler-plugin-core); fixed by the W2 Sentry bump + npm audit fix
+    phase: W2
+    review_by: 2026-12-11
+  - ecosystem: npm
+    name: fast-uri
+    version: 3.1.2
+    reason: Transitive; fixAvailable without --force - W2's npm audit fix (not named in the plan)
+    phase: W2
+    review_by: 2026-12-11
+  - ecosystem: npm
+    name: browserslist
+    version: 4.28.2
+    reason: Transitive; fixAvailable without --force - W2's npm audit fix (not named in the plan)
+    phase: W2
+    review_by: 2026-12-11
+  - ecosystem: npm
+    name: nanoid
+    version: 3.3.12
+    reason: Transitive; fixAvailable without --force - W2's npm audit fix (not named in the plan)
+    phase: W2
+    review_by: 2026-12-11
+  - ecosystem: npm
+    name: source-map-js
+    version: 1.2.1
+    reason: Transitive; fixAvailable without --force - W2's npm audit fix (not named in the plan)
+    phase: W2
+    review_by: 2026-12-11
+
+advisories: []

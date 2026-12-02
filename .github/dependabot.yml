@@ -1,0 +1,61 @@
+# Dependabot (P0.5, audit/2026-12-02_p0_safety_net_design.md).
+# Weekly version PRs, minor + patch grouped into one PR per ecosystem; majors
+# arrive one per PR. Security-alert PRs are separate and not limited here.
+#
+# Not covered: mobile/ (its own lockfile, outside the npm workspaces; whether
+# it is live is a founder question - audit/2026-12-02_issues_log.md #31).
+
+version: 2
+updates:
+  # Root workspace lock (shared/ + web/) - the one CI and web/Dockerfile install from.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      npm-minor-patch:
+        update-types: [minor, patch]
+
+  # Base images. Railway builds backend/ with context backend/ and web/ with
+  # `-f web/Dockerfile` from the repo root; Dependabot only reads the FROM
+  # lines, so the directory is the one holding each Dockerfile.
+  - package-ecosystem: docker
+    directory: /backend
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      backend-docker-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directory: /web
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      web-docker-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      actions-minor-patch:
+        update-types: [minor, patch]
+
+  # pip: security alerts only. A version-update PR would bump
+  # backend/requirements.txt without backend/constraints.txt (passed with -c on
+  # the command line, never referenced from requirements.txt, so Dependabot
+  # does not see it), breaking security-plan rule 6 (pins
+  # move in BOTH files, surgically). A limit of 0 disables version-update PRs;
+  # security-update PRs still open - and CI goes red on them until the same
+  # pin is moved in constraints.txt by hand, which is the intended stop.
+  - package-ecosystem: pip
+    directory: /backend
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
