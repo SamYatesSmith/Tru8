@@ -12,6 +12,13 @@
 > Each row points to its detail doc — the detail doc remains canonical for the *why* and *how*; this register is the *what's-open-right-now*.
 
 ---
+## ▶ 2026-12-02 — REVIEW AFTER THE NOVEMBER GAP: START HERE
+- **`gemini-3.7-flash` retired 2026-10-08; Google routes every call to `gemini-3.8-flash`.** Mapping + echo link + cited source + relationship review + originator review have run unmeasured since. Paid re-measure owed (founder approval), then string swap + `cost_constants` row. Flash price doubles 2027-01-01.
+- **OpenAI fallback `gpt-4o-mini-2024-07-18` / `gpt-4o` shut down 2027-01-14.**
+- **Security remediation plan rev 3 (independently reviewed): [security fix plan](2026-12-02_security_fix_plan.md).** Day 1 = W1 (`images.unoptimized` closes the unauthenticated image RCE) + B1a (brotli, certifi, python-multipart). Then P0 safety net — **CI tests Next 14.2.13 while prod runs 14.2.35** (stale `web/package-lock.json`); hard blocker before any web upgrade. Awaiting founder approval to build.
+- **Usage unknown** until `usage_report.py` runs on prod.
+- Detail: [2026-12-02 codebase review](2026-12-02_codebase_review.md). The 2026-11-03 founder actions below are still open.
+
 ## ▶ 2026-11-03 — PICK UP HERE (handoff from 2026-11-02)
 - **State:** `main` = origin = production = `c3f9a72` (CI green, health verified). Nothing unpushed. The working tree has the founder's own uncommitted edits (`README.md`, `SYNOPSIS.md`, `.claude/settings.local.json`) and untracked audit files. Leave them alone. `backend/tru8_mcp/dist106/` is the 1.0.6 release folder; it is untracked and safe to delete.
 - **Shipped 2026-11-02:**

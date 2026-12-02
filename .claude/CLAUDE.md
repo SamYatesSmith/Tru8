@@ -39,7 +39,7 @@ plan) and the outreach contact map (third-party personal data).
 # Backend
 cd backend
 uvicorn main:app --reload                        # API server (port 8000) — module is main:app, NOT app.main (start-backend.sh / entrypoint.sh)
-pytest tests/ -q --no-cov                        # All tests (4,673 pass, 69 skip, ~2 min as of 2026-10-08)
+.venv/Scripts/python -m pytest tests/ -q --no-cov   # All tests — ALWAYS via backend/.venv (built from the lock: `python -m venv .venv`, then torch 2.5.1 from the PyTorch CPU index, then `pip install -r requirements-dev.txt -c constraints.txt`). ⚠️ NEVER the machine-wide Python: other projects upgraded it (2026-11-07/23) until 100 of 173 locked packages differed from prod and 7 test modules stopped importing (audit/2026-12-02_issues_log.md #10). 2026-12-02 in the venv: 4,837 pass / 70 skip; the 30 failures were all Postgres/Redis connection refused (Docker down).
 # Redis + Postgres must be up or ~26 cache/perf tests fail on connection refused, not on logic.
 pytest tests/unit/pipeline/ -v                   # Pipeline unit tests
 pytest tests/integration/ -v                     # Integration tests
