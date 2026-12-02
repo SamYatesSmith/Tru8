@@ -19,7 +19,8 @@ jobs:
 
     services:
       postgres:
-        image: postgres:16
+        # = production (Railway postgres-ssl:18, checked 2026-12-02)
+        image: postgres:18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -53,8 +54,11 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements-dev.txt -c constraints.txt
 
-      - name: Run unit tests
-        run: pytest tests/unit/ -v --tb=short -q
+      - name: Run the full test suite
+        # The whole suite, not just tests/unit: integration (real Postgres),
+        # performance (Redis), the root-level tests and e2e (self-skips
+        # without a Stripe test key) had never run in CI before 2026-12-02.
+        run: pytest tests/ -v --tb=short -q
         env:
           DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/tru8_test
           REDIS_URL: redis://localhost:6379/0

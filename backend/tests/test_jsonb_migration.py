@@ -43,10 +43,20 @@ except Exception:
     sync_session = None
     Check = Claim = Evidence = _MagicMock
 
-# All tests in this file require a live PostgreSQL connection
+# EXPECTED SKIP (recorded 2026-12-02, P0.2 — audit/2026-12-02_p0_safety_net_design.md):
+# this module has never been able to run. Its probe inserts a Check for a user
+# that does not exist (the user FK refuses it), it runs at import time so no
+# fixture can prepare a schema first, and the Evidence test passes fields the
+# model no longer has (`external_source_provider`, `risk_flags`). It skipped
+# silently everywhere. JSONB round-trips on real Postgres are covered by
+# tests/integration/test_text_provenance.py and test_report_identity.py.
+# Rewrite or delete: audit/2026-12-02_issues_log.md #19.
 pytestmark = [
     pytest.mark.requires_db,
-    pytest.mark.skipif(not _db_available, reason="PostgreSQL not available"),
+    pytest.mark.skip(
+        reason="legacy JSONB module cannot run as written (FK-less probe, removed "
+        "Evidence fields); covered by tests/integration - issues log #19"
+    ),
 ]
 
 
