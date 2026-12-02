@@ -484,10 +484,15 @@ def _scrub_event_pii(event, hint):
 # project. Gate on ENVIRONMENT so dev runs are silent regardless of
 # DSN presence.
 _SENTRY_ENABLED_ENVIRONMENTS = {"production", "staging"}
-if settings.SENTRY_DSN and settings.ENVIRONMENT.lower() in _SENTRY_ENABLED_ENVIRONMENTS:
-    sentry_sdk.init(
-        dsn=settings.SENTRY_DSN,
-        environment=settings.ENVIRONMENT,
+
+
+def build_sentry_options(dsn: str, environment: str) -> dict:
+    """The keyword arguments for ``sentry_sdk.init()``, exactly as production
+    uses them. A function so a test can run the real options through a real
+    client (tests/unit/test_p0_sentry_options.py, P0.3 — guards B6)."""
+    return dict(
+        dsn=dsn,
+        environment=environment,
         before_breadcrumb=_filter_breadcrumb,
         before_send=_scrub_event_pii,
         send_default_pii=False,
@@ -498,6 +503,10 @@ if settings.SENTRY_DSN and settings.ENVIRONMENT.lower() in _SENTRY_ENABLED_ENVIR
         # app/core/observability.py for the full reasoning before changing it.
         integrations=sentry_integrations(),
     )
+
+
+if settings.SENTRY_DSN and settings.ENVIRONMENT.lower() in _SENTRY_ENABLED_ENVIRONMENTS:
+    sentry_sdk.init(**build_sentry_options(settings.SENTRY_DSN, settings.ENVIRONMENT))
     app.add_middleware(SentryAsgiMiddleware)
 elif settings.SENTRY_DSN:
     logger.info(
