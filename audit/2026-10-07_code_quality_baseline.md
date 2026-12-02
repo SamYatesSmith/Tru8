@@ -99,7 +99,7 @@ Vulture cannot see FastAPI routes, MCP tools or decorated handlers, so every rou
 
 **Lint counts (baseline → now):** F401 107 → 1, B904 62 → 0, F541 30 → 0, F841 12 → 2, E722 9 → 0, F821 5 → 0, F811 3 → 0. The three left are deliberate: `resend` (an availability check in health.py) and two `runner.py` assignments whose right-hand side can raise (`json.loads`, a dict lookup); they go with the runner restructure.
 
-**Not yet done:** stale `web/package-lock.json` (Docker and CI both resolve the root workspace lock; CI only uses it as a cache key).
+**Done 2026-12-02 (`d98134c`, P0.1):** stale `web/package-lock.json` deleted (Docker and CI both resolve the root workspace lock; CI only used it as a cache key).
 
 ## Proposed order
 1. **Delete dead code** (sections 3 and 4), one commit per area, each confirmed by grep, unit suite and flags-off bench equal.
