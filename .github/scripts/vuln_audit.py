@@ -71,6 +71,13 @@ def norm_severity(value) -> str:
     return s if s in SEVERITIES else "unknown"
 
 
+def _npm_severity(value) -> str:
+    """npm always rates an advisory; if it ever does not, count it as HIGH
+    (fail closed), as the Python side does for an unrated advisory."""
+    s = norm_severity(value)
+    return "high" if s == "unknown" else s
+
+
 def sev_rank(s: str) -> int:
     return SEVERITIES.index(s)
 
@@ -106,10 +113,12 @@ def build_python_input(constraints_text: str, dockerfile_text: str) -> list[str]
         line = raw.split(" #", 1)[0].strip()
         if not line or line.startswith("#") or line.startswith("-"):
             continue
-        if (
-            " @ " in line or "://" in line
-        ):  # direct URL: pip-audit --disable-pip rejects it
-            continue
+        if " @ " in line or "://" in line:
+            # pip-audit --disable-pip cannot audit a direct URL; dropping it
+            # quietly would leave a shipped package unaudited (fail closed).
+            raise ValueError(
+                f"constraints line is a direct URL and cannot be audited: {line!r}"
+            )
         line = _strip_local(line)
         name = norm_name("pypi", re.split(r"[=<>!~;\[ ]", line, 1)[0])
         names[name] = line
@@ -257,7 +266,7 @@ def parse_npm_audit(data: dict, lock: dict) -> tuple[list[Finding], list[str]]:
                             if via.get("source") is not None
                             else []
                         ),
-                        severity=norm_severity(via.get("severity")),
+                        severity=_npm_severity(via.get("severity")),
                         severity_note="npm",
                     )
                 )
@@ -637,7 +646,7 @@ def cmd_check(args) -> int:
         )
         pip_data = _load_json(args.pip_json)
         findings = parse_pip_audit(pip_data)
-        warnings += [f"pip-audit skipped {s}" for s in pip_audit_skips(pip_data)]
+        skipped = pip_audit_skips(pip_data)
         npm_findings, npm_warn = parse_npm_audit(
             _load_json(args.npm_json), _load_json(args.npm_lock)
         )
@@ -658,7 +667,11 @@ def cmd_check(args) -> int:
             f"OSV lookup failed {osv.errors} time(s) after retry: those advisories counted as HIGH"
         )
 
-    today = dt.date.fromisoformat(args.today) if args.today else dt.date.today()
+    today = (
+        dt.date.fromisoformat(args.today)
+        if args.today
+        else dt.datetime.now(dt.timezone.utc).date()
+    )
     result = evaluate(findings, entries, today, warnings)
     print(render(result, markdown=False))
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -679,7 +692,10 @@ def cmd_check(args) -> int:
         )
     for e in result.stale:
         print(f"::warning title=Stale allowlist entry::{e.label} matched nothing")
-    return 0 if result.ok else 1
+    # A package pip-audit could not audit is an unknown, not a pass (fail closed).
+    for s in skipped:
+        print(f"::error title=Package not audited::pip-audit skipped {s}")
+    return 0 if result.ok and not skipped else 1
 
 
 def main(argv=None) -> int:

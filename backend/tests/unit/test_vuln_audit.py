@@ -66,7 +66,6 @@ def test_python_input_adds_dockerfile_torch_pins_and_strips(va):
             "# header comment",
             "",
             "aiofiles==23.2.1",
-            "en-core-web-sm @ https://example.invalid/en_core_web_sm-3.8.0.whl",
             "foo==1.0+cpu  # trailing comment",
             "-r other.txt",
         ]
@@ -84,6 +83,20 @@ def test_python_input_adds_dockerfile_torch_pins_and_strips(va):
         "torch==2.5.1",
         "torchvision==0.20.1",
     ]
+
+
+def test_python_input_refuses_a_direct_url_line(va):
+    """Fail closed: a direct-URL pin cannot be audited, so it must not vanish."""
+    with pytest.raises(ValueError, match="direct URL"):
+        va.build_python_input(
+            "a==1\nen-core-web-sm @ https://example.invalid/x.whl\n",
+            "RUN pip install torch==2.5.1+cpu torchvision==0.20.1+cpu\n",
+        )
+
+
+def test_npm_advisory_without_severity_counts_as_high(va):
+    assert va._npm_severity(None) == "high"
+    assert va._npm_severity("moderate") == "moderate"
 
 
 def test_python_input_fails_when_dockerfile_loses_torch(va):
@@ -476,3 +489,29 @@ def test_cli_check_end_to_end(va, tmp_path, monkeypatch, capsys):
     )
     assert va.main(args) == 1
     assert "EXPIRED allowlist entries" in capsys.readouterr().out
+
+
+def test_cli_check_fails_when_pip_audit_skipped_a_package(va, tmp_path, capsys):
+    """Fail closed: a package pip-audit could not audit is an unknown, not a pass."""
+    pip = {"dependencies": [{"name": "mystery", "skip_reason": "not on PyPI"}]}
+    (tmp_path / "pip.json").write_text(json.dumps(pip))
+    (tmp_path / "npm.json").write_text(json.dumps({"vulnerabilities": {}}))
+    (tmp_path / "lock.json").write_text(json.dumps({"packages": {}}))
+    (tmp_path / "allow.yml").write_text("packages: []\n")
+    rc = va.main(
+        [
+            "check",
+            "--pip-json",
+            str(tmp_path / "pip.json"),
+            "--npm-json",
+            str(tmp_path / "npm.json"),
+            "--npm-lock",
+            str(tmp_path / "lock.json"),
+            "--allowlist",
+            str(tmp_path / "allow.yml"),
+            "--today",
+            "2026-12-02",
+        ]
+    )
+    assert rc == 1
+    assert "pip-audit skipped mystery" in capsys.readouterr().out

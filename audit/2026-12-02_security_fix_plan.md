@@ -79,12 +79,14 @@ The analysis found that the existing gates would miss most of the regressions th
 - Tests (pulled forward from P0): authed upload, unauthenticated upload (401, body not read), oversize with and without `Content-Length` (413), **preflight OPTIONS from the web origin (200 + CORS headers)**, error responses carry CORS headers.
 
 ### B2 — Untrusted-file parsers. ~1 session
+- **Added 2026-12-02 by the P0.5 audit (plan gap):** `soupsieve` 2.10 → 4.0.0 (two HIGH advisories; not reachable today — the backend never calls bs4 `.select()` — but cheap to close). Check bs4 compatibility in the same PR.
 - `PyPDF2` → `pypdf` 7.2.0: `from pypdf import PdfReader` at `pdf_evidence.py:126`; keep the 20 MB cap and the parse semaphore. Smoke parity on a generated PDF already matched (V); the new real-PDF test plus the 7.8 MB treaty PDF from 2026-07-23 must match too.
 - `pillow` 10.3.0 → 13.0.0: no removed API in use (V). Harden `Image.open(..., formats=["JPEG","PNG","GIF","BMP","WEBP"])` — exactly the accepted upload types (`checks.py:346`, `ingest.py:434`); rev 2 omitted BMP and would have broken BMP uploads *[R2]*.
 - Housekeeping bumps moved here: `nltk` 3.10.4, `bleach` 6.4.0, `psycopg2-binary` 2.9.13.
 - Verify: image upload → OCR path end to end; a PDF-bearing check in prod logs shows parsed metadata.
 
 ### B3 — Remove dead weight (shrinks attack surface and image). ~½ session
+- **Added 2026-12-02 by P0.5 trivy:** the image also carries pip tooling outside the lock (`setuptools 78.1.0`, `wheel 0.45.1`, `jaraco.context`) with fixable HIGHs: upgrade or remove them in the Dockerfile in the same PR.
 - Remove **OpenTelemetry** (all 6 lines + `tracing.py` setup): `get_tracer` never called; no exporter configured (V; confirm `OTLP_ENDPOINT` absent on Railway when logged in).
 - Remove **onnxruntime** (never imported, V) → protobuf, grpcio, googleapis-common-protos leave the lock (V), clearing GHSA-7gcm.
 - Remove **torchvision** from the Dockerfile and the unused **CrossEncoder** download (`download_models.py:38`) (V) — **and its path in `models_cached()` (`download_models.py:18`)**, or the download re-runs on every boot *[R7]*.
@@ -105,6 +107,7 @@ Code changes required:
 - Verify post-deploy: dashboard sign-in, a full check via SSE (stream completes, no stall notice), `/agent/check` sync + async, hosted `/mcp` initialize → tools/list **without** `notifications/initialized` (the Smithery case), browser preflight from a foreign origin, `/upload`, Stripe webhook receipt (any test event). Bench before push.
 
 ### W2 — Web near-term. ~1 session
+- **Added 2026-12-02 by P0.5:** `npm audit fix` (no `--force`) also clears five transitive HIGHs not named above (fast-uri, browserslist, nanoid, source-map-js, brace-expansion). trivy sees npm's own bundled deps in `node:20-alpine` (`tar`, `cross-spawn` CRITICAL; pacote, sigstore, ip-address) plus 14 Alpine HIGHs (openssl ×8, busybox, musl, zlib): the Node 22 base bump must take a current Alpine and clear them — re-run trivy to prove it.
 - `sharp ^0.35.6` (defence in depth behind W1; Next 14 loads our root sharp via `require(NEXT_SHARP_PATH || "sharp")`, V; none of Next's calls are in the 0.34/0.35 breaking lists, V), `@sentry/nextjs ^10.78.0`, `postcss ^8.5.34`, `@types/node ^22`; rebuild root lock with **npm 11** (npm 10.9.9 crashes "reading 'edgesOut'"); `npm audit fix` twice, no `--force`.
 - **Node 20 (EOL 2026-04-30) → 22** in `web/Dockerfile` (both stages) and `ci.yml:82`. Node 22 is EOL 2027-04-30, so W3 moves to 24.
 - Measured result: npm audit 44 (3 crit / 13 high) → 11 (1 crit / 4 high). The remaining runtime critical is `next` itself — version-rule only once W1 is in; real residual = RSC DoS highs, fixed only by W3.
