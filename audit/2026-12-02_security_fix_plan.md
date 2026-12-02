@@ -1,6 +1,6 @@
 # Security and dependency remediation plan (2026-12-02, rev 3)
 
-> **Rev 3 = rev 2 after independent design review** (verdict: sound with changes; 20 spot-checks, 11 findings, all applied below and marked *[R#]*). Two rev-2 instructions would have shipped defects (*[R1]* SSE session scope backwards, *[R2]* BMP dropped), and CI was found not to test the dependency tree production runs (*[R3]*, confirmed: `web/package-lock.json` resolves Next 14.2.13, root lock 14.2.35).
+> **Rev 3 = rev 2 after independent design review** (verdict: sound with changes; 20 spot-checks, 11 findings, applied below and marked *[R#]*). Two rev-2 instructions would have shipped defects (*[R1]* SSE session scope backwards, *[R2]* BMP dropped). *[R3]* ("CI tests a different Next") was **wrong** — overturned by the P0 design review and the CI log (Next 14.2.35); see P0.
 
 Rev 1 was a list of version bumps. This revision is built from code-level impact analysis: every advisory triaged for reachability in OUR code (file:line), every target version checked for breaking changes against the APIs we call, and every proposed set resolved with `pip install --dry-run` on Linux Python 3.12 / an npm lockfile rebuild. Evidence sits in the session scratchpad (`backend_near/`, `backend_major/`, `proposed_package-lock.json`, `pipaudit.json`, `npmaudit_root.json`); scratchpad is not durable, so the findings that matter are restated here.
 
@@ -46,7 +46,7 @@ The analysis found that the existing gates would miss most of the regressions th
   - Backend image: run **`entrypoint.sh` itself** (alembic + `download_models.py`), assert the log line "Embedding model loaded successfully" — `/api/v1/health/` is liveness only and `warmup_ml_models` swallows load errors (`main.py:69-70`), so a broken torch stack deploys "healthy" *[R5]*. Then exercise pypdf, Pillow and WeasyPrint inside the image.
   - Web image: `node -e "require('sharp')"` (musl binary loads), `node server.js`, GET `/`.
 - CI: add `npm run typecheck`; run backend `tests/integration` too.
-- **HARD BLOCKER before W2 — CI tests the wrong web tree** *[R3]*: the frontend job runs `npm ci` in `web/` keyed on `web/package-lock.json`, which resolves **Next 14.2.13** (Sentry 8.55, Jan 2026); production builds from the root lock (**14.2.35**). Switch CI to `npm ci --workspace=web --workspace=shared --include-workspace-root` from the repo root, exactly as the Dockerfile does, key the cache on the root lock, then delete `web/package-lock.json`.
+- ~~HARD BLOCKER before W2 — CI tests the wrong web tree [R3]~~ **Corrected 2026-12-02 (P0 design review): false.** npm inside `web/` installs from the root lock; CI builds Next 14.2.35, as production does. `web/package-lock.json` is stale and only the cache key — P0.1 deletes it. **P0 detail now lives in [P0 design rev 2](2026-12-02_p0_safety_net_design.md), which supersedes this section.**
 - **Missing tests** (each named by the analysis as a gap that would let a regression through):
   - multipart POST to `/checks/upload` (authed, unauthenticated, oversize);
   - `Image.open` on real JPEG/PNG/GIF/WebP + a malformed file;
@@ -142,7 +142,7 @@ Sessions: (1) codemods + async params + React 19 types + ESLint 9; (2) build, Do
 | When | Security track | Model track (separate approvals) |
 |---|---|---|
 | Day 1 | **W1** (image RCE), **B1a** (brotli, certifi, multipart); Cloudflare rate-limit rule for the RSC DoS window *[R9]* | gemini-3.8-flash re-measure (~75p, awaiting approval) |
-| Week 1 | P0 safety net (CI web-tree fix is a hard blocker for W2), B1b, B2, B3, W2 | 3.8-flash string swap + `cost_constants` row before 2027-01-01 price doubling |
+| Week 1 | P0 safety net ([design rev 2](2026-12-02_p0_safety_net_design.md)), B1b, B2, B3, W2 | 3.8-flash string swap + `cost_constants` row before 2027-01-01 price doubling |
 | Week 2 | B4 framework set, B5 WeasyPrint, B6 Sentry 2 | OpenAI fallback swap + measure before **2027-01-14** |
 | Week 3 | B7 httpx, B8 design + build | |
 | After a live renewal | B9 Stripe (step 1 any time; step 2 after proof) | |
