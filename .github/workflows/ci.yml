@@ -2,13 +2,17 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # ci/** runs the full CI on a branch before anything reaches main (which
+    # Railway deploys). Pushing ci/** deploys nothing: one Railway environment,
+    # no PR environments, no branch in either railway.toml (2026-12-02).
+    branches: [main, 'ci/**']
   pull_request:
     branches: [main]
 
 jobs:
   backend:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: backend
@@ -70,6 +74,7 @@ jobs:
 
   frontend:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: web
@@ -81,10 +86,28 @@ jobs:
         with:
           node-version: '20'
           cache: 'npm'
-          cache-dependency-path: web/package-lock.json
+          # The root workspace lock is the one npm installs from (npm inside
+          # web/ walks up to the workspace root) and the one web/Dockerfile uses.
+          cache-dependency-path: package-lock.json
+
+      - name: One lockfile per workspace tree
+        # A package-lock.json inside a workspace folder is ignored by npm and
+        # drifts silently (web/'s sat at Next 14.2.13 while prod ran 14.2.35).
+        working-directory: .
+        run: |
+          node -e '
+            const ws = require("./package.json").workspaces || [];
+            const files = require("child_process").execSync("git ls-files", {encoding: "utf8"}).split("\n");
+            const bad = files.filter(f => ws.some(w => f === `${w}/package-lock.json`));
+            if (bad.length) { console.error("Stale workspace lockfile(s):", bad.join(", ")); process.exit(1); }
+            console.log("OK: no lockfile inside workspaces", ws.join(", "));
+          '
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
 
       - name: Run tests
         run: npx vitest run
