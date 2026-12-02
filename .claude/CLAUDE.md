@@ -250,7 +250,7 @@ Cross-cutting: Diagnostic Value Highlighter (ACH toggle on Cartographer + Librar
 7. **Never sycophantic, never false-balancing.** The submitted claim is the starting context for an honest search, never a conclusion to defend — and never a thing to artificially two-side. Distortion in *either* direction is the enemy: a false claim must not look supported, and a well-evidenced grave claim SHOULD look one-sided. Enforced mechanically (neutral question-shaped grounds, honest mapping), never by prompt alone; balance lives in retrieval and mapping, never in forced route symmetry. *(Wording drafted 2026-07-23 at the flag flip — founder to confirm/adjust.)*
 
 ## Database
-- **PostgreSQL 16** (port 5433) via SQLModel
+- **PostgreSQL 18 in production** (Railway `postgres-ssl:18`) and in CI; local docker-compose still 16 (port 5433) until changed and tested (audit/2026-12-02_issues_log.md #20). Via SQLModel
 - **Redis 7** (port 6379) — cache + Celery broker
 - **Qdrant** (port 6333) — vector similarity
 - **Auth:** Clerk (JWT + JWKS) + API keys (dual auth)
