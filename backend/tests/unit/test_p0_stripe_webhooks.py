@@ -27,7 +27,7 @@ import hmac
 import json
 import socket
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 
 import pytest
 import stripe
@@ -57,7 +57,9 @@ def _jsonb_as_json_on_sqlite(type_, compiler, **kw):  # test-only DDL shim
 
 
 def _ts(y, m, d) -> int:
-    return int(datetime(y, m, d).timestamp())
+    # UTC, as the handlers read it (fromtimestamp(..., tz=timezone.utc)); a
+    # naive datetime here made the date asserts fail on machines east of UTC.
+    return int(datetime(y, m, d, tzinfo=timezone.utc).timestamp())
 
 
 def _so(values: dict):
@@ -492,3 +494,74 @@ async def test_dispute_created_places_hold_and_revokes(app_env, session, monkeyp
     )
     assert (await session.get(Subscription, "row1")).credits_remaining == 0
     assert (await session.get(User, "user_a")).credits == 0
+
+
+# --- charge.refunded (Charge + Invoice reads, then cancel) ---------------------
+
+
+def _refund_sdk(monkeypatch, invoice: dict):
+    """Stub the refund path's SDK reads; return the list of cancelled ids."""
+    cancelled = []
+    monkeypatch.setattr(
+        stripe.Charge,
+        "retrieve",
+        lambda i, **kw: _so({"id": i, "object": "charge", "invoice": "in_1"}),
+    )
+    monkeypatch.setattr(
+        stripe.Invoice, "retrieve", lambda i, **kw: _so({"id": i, **invoice})
+    )
+    monkeypatch.setattr(
+        stripe.Subscription, "cancel", lambda i, **kw: cancelled.append(i)
+    )
+    return cancelled
+
+
+_REFUND_EVENT = {
+    "id": "ch_1",
+    "object": "charge",
+    "customer": "cus_1",
+    "refunded": True,
+}
+
+
+async def test_full_refund_revokes_and_cancels_subscription(
+    app_env, sdk, session, monkeypatch
+):
+    """B9: a full refund of a subscription payment revokes the allowance and
+    cancels the subscription. Invoice.retrieve returns the legacy shape the SDK
+    gets today (requests pinned to 2024-06-20): a top-level ``subscription``."""
+    cancelled = _refund_sdk(monkeypatch, {"object": "invoice", "subscription": "sub_1"})
+
+    resp = await _post(_event("charge.refunded", _REFUND_EVENT))
+
+    assert resp.status_code == 200, resp.text
+    assert cancelled == ["sub_1"]
+    assert (await session.get(Subscription, "row1")).credits_remaining == 0
+    assert (await session.get(User, "user_a")).credits == 0
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "B9 trap (issues log #24): payments.py reads Invoice.retrieve(...)"
+        ".get('subscription'), which the clover API version moved under "
+        "parent.subscription_details. Once the SDK reads at that version a "
+        "refund silently stops cancelling. Flips to a pass when B9 step 1 reads "
+        "both shapes; remove this marker then."
+    ),
+)
+async def test_full_refund_cancels_when_sdk_invoice_is_clover_shaped(
+    app_env, sdk, session, monkeypatch
+):
+    cancelled = _refund_sdk(
+        monkeypatch,
+        {
+            "object": "invoice",
+            "parent": {"subscription_details": {"subscription": "sub_1"}},
+        },
+    )
+
+    resp = await _post(_event("charge.refunded", _REFUND_EVENT))
+
+    assert resp.status_code == 200, resp.text
+    assert cancelled == ["sub_1"]
