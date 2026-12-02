@@ -19,7 +19,12 @@
 - **Usage (prod, `scripts.usage_report`, 2026-12-02): ZERO non-founder checks in the last 30 days.** Last non-founder check 2026-09-16; 13 non-founder sign-ups all time (latest 2026-09-07), 49 checks by 12 users, all via the dashboard, no subscriptions, no API keys used, no "heard about" answers. Several of the 13 look like founder/test accounts (one on `trueight.com`); only 1 address is on `ADMIN_EMAILS`. Agent rail: 56 credit transactions all time (£7.95), latest 2026-11-02 (the founder's own paid test).
 - **Railway read-only checks DONE 2026-12-02:** prod `pip freeze` = `constraints.txt` exactly (only torch/torchvision/setuptools outside, as designed); `TRU8_API_KEY` not set on the API service; no `OTLP`/`OTEL` vars (B3 removal safe); no echo-link/cited-source flag overrides; `GOOGLE_LLM_MODEL` = `gemini-3.5-flash-lite` (matches code). Not done: azp / payment-hold log search — `railway logs` reads one deployment at a time, and today's deploy replaced the history.
 - **Issues found along the way: [issues log](2026-12-02_issues_log.md)** (founder-requested running list). Biggest new one: local tests had been running in a machine-wide Python 100/173 packages off the lock — now `backend/.venv`.
-- **Usage unknown** until `usage_report.py` runs on prod.
+- **P0 safety net, slices 1-3 SHIPPED 2026-12-02** ([P0 design rev 3](2026-12-02_p0_safety_net_design.md); each slice: own `ci/**` branch, CI green, independent verifier, then fast-forward to main):
+  - **P0.1 `d98134c`:** web typecheck in CI, npm cache keyed on the root lock, stale `web/` + `shared/` lockfiles deleted, guard proven red by a mutation run.
+  - **P0.2 `bee1c44`..`c7ec529`:** CI runs the WHOLE backend suite (was `tests/unit` only) on Postgres **18** = prod; every skip reason printed (all opt-in/environmental). 4,868 passed.
+  - **P0.3 `752b68b`..`527f734`:** behaviour pins where the upgrades bite: upload contract, image formats, PDF metadata, PDF export never fetches, Stripe webhooks (incl. refund + 2 strict xfails that flip at B9), JSON without Content-Type, Sentry PII scrubbing via `build_sentry_options()`. 4,898 passed, 2 xfailed.
+  - **Next: P0.4** (Docker image smoke tests), then P0.5 (Dependabot + weekly audit), P0.6 (pinning, least-privilege CI). Then founder switches on Railway "Wait for CI".
+  - ⚠️ GitHub Actions was registering push runs up to an hour late on 2026-12-02: a missing run is not a skipped trigger; wait or push an empty commit.
 - Detail: [2026-12-02 codebase review](2026-12-02_codebase_review.md). The 2026-11-03 founder actions below are still open.
 
 ## ▶ 2026-11-03 — PICK UP HERE (handoff from 2026-11-02)
