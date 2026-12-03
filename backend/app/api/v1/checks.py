@@ -1,5 +1,8 @@
 from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from starlette.datastructures import UploadFile as StarletteUploadFile
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.responses import StreamingResponse, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, desc, func
@@ -319,14 +322,67 @@ class CreateCheckRequest(BaseModel):
     )
 
 
-@router.post("/upload")
+# The multipart body is parsed INSIDE the route, after auth (B1b). Declaring
+# `file: UploadFile = File(...)` made FastAPI parse the whole form before it
+# resolved `get_current_user`, so anyone could make us parse a multipart body
+# by sending one with a made-up token. This schema keeps the documented
+# contract that the parameter used to generate.
+_UPLOAD_OPENAPI = {
+    "requestBody": {
+        "required": True,
+        "content": {
+            "multipart/form-data": {
+                "schema": {
+                    "type": "object",
+                    "required": ["file"],
+                    "properties": {"file": {"type": "string", "format": "binary"}},
+                }
+            }
+        },
+    }
+}
+
+
+@router.post("/upload", openapi_extra=_UPLOAD_OPENAPI)
 @limiter.limit("10/minute")  # Rate limit uploads
 async def upload_file(
-    request: Request,  # Required for rate limiting
-    file: UploadFile = File(...),
+    request: Request,  # Required for rate limiting, and the form is read from it
     current_user: dict = Depends(get_current_user),  # JWT only — human dashboard action
 ):
     """Upload a file for fact-checking (images only)"""
+    # Auth has passed: only now is the body read. One file part (the web and
+    # mobile clients send exactly one field, `file`). Body size is already
+    # capped by app.middleware.request_guard.
+    try:
+        form = await request.form(max_files=1, max_fields=2)
+    except StarletteHTTPException as exc:
+        if isinstance(exc, HTTPException):
+            raise
+        # Starlette raises its own base class for a malformed or over-limit
+        # form; the app's envelope handler is registered for FastAPI's.
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    try:
+        return await _store_upload(form, current_user)
+    finally:
+        await form.close()
+
+
+async def _store_upload(form, current_user: dict) -> dict:
+    # Starlette's class: FastAPI's UploadFile is a subclass, and a form parsed
+    # by Starlette never yields it (design review D2).
+    file = form.get("file")
+    if not isinstance(file, StarletteUploadFile):
+        # The same 422 the declared File(...) parameter produced.
+        raise RequestValidationError(
+            [
+                {
+                    "type": "missing",
+                    "loc": ("body", "file"),
+                    "msg": "Field required",
+                    "input": None,
+                }
+            ]
+        )
 
     # Validate file type
     if not file.content_type or not file.content_type.startswith("image/"):

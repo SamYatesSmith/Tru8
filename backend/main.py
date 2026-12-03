@@ -8,6 +8,7 @@ from fastapi.responses import PlainTextResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.middleware.mcp_cors import MCPCorsMiddleware
+from app.middleware.request_guard import RequestGuardMiddleware
 from app.middleware.sse_gzip import StreamAwareGZipMiddleware
 import sentry_sdk
 from sentry_sdk.integrations.asgi import SentryAsgiMiddleware
@@ -283,6 +284,31 @@ app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 app.add_middleware(SlowAPIMiddleware)
 
+# Request guard (B1b, 2026-12-03; app/middleware/request_guard.py). Refuses an
+# upload with no bearer, and any body over its cap, BEFORE the body is read:
+# FastAPI otherwise reads every body before auth runs.
+#
+# Registered HERE, after SlowAPI and BEFORE the app-level CORSMiddleware below,
+# so CORS wraps it (last added = outermost). CORS answers browser preflights
+# (which carry no Authorization) without calling downstream, and this guard's
+# own 401/413 go out through CORS with Access-Control-Allow-Origin attached.
+# Moving it after the CORS block breaks every cross-origin upload from the web
+# app. Pinned by tests/unit/test_request_guard.py.
+_UPLOAD_PATH = "/api/v1/checks/upload"
+app.add_middleware(
+    RequestGuardMiddleware,
+    default_limit=settings.MAX_REQUEST_BODY_BYTES,
+    path_limits={
+        # The 413 text matches the route's own (6 MB is the product limit;
+        # the cap adds room for multipart framing).
+        _UPLOAD_PATH: (
+            settings.MAX_UPLOAD_BODY_BYTES,
+            "File too large. Maximum size is 6MB.",
+        ),
+    },
+    bearer_paths=[_UPLOAD_PATH],
+)
+
 # Middleware configuration
 # Development: Allow localhost/127.0.0.1 origins
 # Production: Use specific origins from settings.CORS_ORIGINS
@@ -496,6 +522,13 @@ def build_sentry_options(dsn: str, environment: str) -> dict:
         before_breadcrumb=_filter_breadcrumb,
         before_send=_scrub_event_pii,
         send_default_pii=False,
+        # Never read request bodies (B1b, design review D1). The default
+        # ("medium") made the FastAPI integration call request.body() and an
+        # UNLIMITED request.form() on any body <= 10 KB BEFORE the route ran,
+        # i.e. before auth, which defeated the upload route's auth-first
+        # parse; it also sent claim text in event payloads. Bodies are not
+        # needed to debug: the envelope carries request_id for log lookup.
+        max_request_body_size="never",
         max_breadcrumbs=100,
         # Sentry carries EXCEPTIONS; logs go to the log stream. Omitting this
         # argument left the SDK's default LoggingIntegration on at ERROR, so all

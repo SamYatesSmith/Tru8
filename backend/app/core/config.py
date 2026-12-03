@@ -218,6 +218,16 @@ class Settings(BaseSettings):
         env="CORS_ORIGINS",
     )
 
+    # Request body caps, enforced by app.middleware.request_guard BEFORE any
+    # body is read (B1b, audit/2026-12-03_b1b_upload_guard_design.md). Without
+    # them every JSON route and /checks/upload read whole bodies before auth.
+    # Upload: the route's 6 MB product limit plus multipart overhead. Default:
+    # well above the largest known legitimate body (Stripe/Svix events, agent
+    # and MCP calls, admin frozen_evidence). Raise by env if a refusal log line
+    # ("[REQUEST GUARD] refused ...") names a legitimate caller.
+    MAX_REQUEST_BODY_BYTES: int = Field(2 * 1024 * 1024, env="MAX_REQUEST_BODY_BYTES")
+    MAX_UPLOAD_BODY_BYTES: int = Field(7 * 1024 * 1024, env="MAX_UPLOAD_BODY_BYTES")
+
     # Reject a Clerk session token whose `azp` (authorized party) is present but
     # not one of our web origins (CORS_ORIGINS + FRONTEND_URL). Default OFF:
     # an origin list that misses a real frontend would sign every user out, so

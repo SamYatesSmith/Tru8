@@ -106,14 +106,35 @@ async def test_signed_in_png_is_accepted(upload_env, tmp_path):
 
 
 async def test_unauthenticated_upload_is_rejected(upload_env, tmp_path):
-    """B1b/B4: no bearer -> rejected. 403 today (HTTPBearer); B4 makes it 401."""
+    """B1b: no bearer -> 401 from the request guard, before the body is read
+    (HTTPBearer's 403 is never reached on this route; B4 moves the rest)."""
     resp = await _post({"file": ("photo.png", _png_bytes(), "image/png")})
 
-    assert resp.status_code in (401, 403), resp.text
+    assert resp.status_code == 401, resp.text
     assert upload_env == {}  # nothing registered
     assert not (tmp_path / "uploads").exists() or not any(
         (tmp_path / "uploads").iterdir()
     )
+
+
+async def test_signed_in_upload_without_a_file_field_is_422(upload_env):
+    """B1b (pinned before the route change): no `file` part -> today's 422
+    envelope, naming the field. The route stops declaring File(...) in B1b and
+    must keep this exact response."""
+    _signed_in()
+    resp = await _post({"other": ("x.txt", b"x", "text/plain")}, AUTH)
+
+    assert resp.status_code == 422, resp.text
+    error = resp.json()["error"]
+    assert error["code"] == "VALIDATION_ERROR"
+    assert error["status"] == 422
+    assert error["message"] == "Request validation failed"
+    assert error["details"] == {
+        "fields": [
+            {"field": "body.file", "message": "Field required", "type": "missing"}
+        ]
+    }
+    assert upload_env == {}
 
 
 async def test_upload_over_six_megabytes_is_413(upload_env, tmp_path):

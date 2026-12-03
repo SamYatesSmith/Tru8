@@ -199,6 +199,59 @@ jobs:
       - name: Image smoke (inference, PDF parse/render, image codecs, brotli)
         run: docker exec api2 python -m scripts.image_smoke
 
+      - name: Request guard on the real server (B1b — uvicorn + httptools)
+        # The unit tests drive the app in-process; only a real server shows how
+        # a 401/413 sent BEFORE the body is read reaches the client. `Expect:`
+        # is blanked so curl sends the body instead of waiting for 100-continue.
+        # CORS_ORIGINS is unset here, so the production default (localhost:3000)
+        # is the allowed origin.
+        run: |
+          set -u
+          base=http://localhost:8000
+          up="$base/api/v1/checks/upload"
+          origin=http://localhost:3000
+          fail() { echo "::error::$1"; exit 1; }
+          printf '\x89PNG\r\n\x1a\n' > small.png
+          head -c $((8 * 1024 * 1024)) /dev/zero > big.bin
+          head -c $((3 * 1024 * 1024)) /dev/zero | tr '\0' 'x' | sed 's/^/{"pad":"/; s/$/"}/' > big.json
+
+          code=$(curl -s -D h1 -o b1 -w '%{http_code}' --max-time 30 -H "Origin: $origin" \
+            -F "file=@small.png;type=image/png" "$up" || true)
+          echo "no bearer: $code"; cat b1; echo
+          [ "$code" = 401 ] || fail "upload without a bearer: expected 401, got $code"
+          grep -qi "^access-control-allow-origin: $origin" h1 || fail "401 lacks CORS headers"
+
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 -H 'Authorization: Bearer x' \
+            -F "file=@small.png;type=image/png" "$up" || true)
+          echo "forged bearer: $code"
+          [ "$code" = 401 ] || fail "upload with a forged bearer: expected 401, got $code"
+
+          code=$(curl -s -D h3 -o b3 -w '%{http_code}' --max-time 60 -H 'Expect:' -H "Origin: $origin" \
+            -H 'Authorization: Bearer x' -F "file=@big.bin;type=image/png" "$up" || true)
+          echo "8 MiB upload with length: $code"; cat b3; echo
+          [ "$code" = 413 ] || fail "8 MiB upload: expected 413, got $code"
+          grep -qi "^access-control-allow-origin: $origin" h3 || fail "413 lacks CORS headers"
+
+          code=$(curl -s -D h4 -o b4 -w '%{http_code}' --max-time 60 -H 'Expect:' \
+            -H 'Transfer-Encoding: chunked' -H 'Content-Type: application/json' \
+            --data-binary @big.bin "$base/api/v1/checks/stream" || true)
+          echo "8 MiB chunked JSON: $code"; cat b4; echo
+          [ "$code" = 413 ] || fail "chunked 8 MiB body: expected 413, got $code"
+          grep -qi '^connection: close' h4 || fail "streamed-overflow 413 lacks Connection: close"
+
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 60 -H 'Expect:' \
+            -H 'Content-Type: application/json' --data-binary @big.json "$base/api/v1/checks/stream" || true)
+          echo "3 MiB JSON with length: $code"
+          [ "$code" = 413 ] || fail "3 MiB JSON: expected 413, got $code"
+
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 -X OPTIONS -H "Origin: $origin" \
+            -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: authorization' "$up" || true)
+          echo "preflight: $code"
+          [ "$code" = 200 ] || fail "upload preflight: expected 200, got $code"
+
+          curl -fsS --max-time 10 "$base/api/v1/health/" > /dev/null || fail "health failed after the guard checks"
+          docker logs api2 2>&1 | grep -c '\[REQUEST GUARD\] refused' || fail "no refusal log lines"
+
       - name: Container logs
         if: always()
         run: |
