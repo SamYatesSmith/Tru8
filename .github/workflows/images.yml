@@ -380,12 +380,19 @@ jobs:
           echo "$fails failure(s)"
           [ "$fails" = 0 ]
 
-      - name: sharp in the standalone output (informational)
-        if: always()
+      - name: No sharp or libvips in the image (web dead weight)
+        # sharp was removed (audit/2026-12-03_web_dead_weight_design.md): its
+        # only consumer, the image optimiser, is off (W1). From Next 15, next
+        # itself lists sharp as an optional dependency, so W3 would bring it back
+        # silently, possibly nested under next/node_modules: search the whole
+        # tree. A positive control proves the search itself ran.
         run: |
-          found=$(docker run --rm --entrypoint sh "$IMAGE" -c \
-            "find /app -maxdepth 3 -type d \( -path '*/node_modules/sharp' -o -path '*/node_modules/@img/sharp-*' \) 2>/dev/null")
-          if [ -n "$found" ]; then echo "sharp IS in the standalone output:"; echo "$found"; else echo "sharp is NOT in the standalone output"; fi
+          out=$(docker run --rm --entrypoint sh "$IMAGE" -c '
+            find /app -type d -path "*/node_modules/next" -print | grep -q . || { echo "CONTROL FAILED: next not found"; exit 3; }
+            find /app \( -type d \( -path "*/node_modules/sharp" -o -path "*/node_modules/@img/sharp-*" \) -o -name "libvips*.so*" \) -print
+          ') || { echo "$out"; echo "FAIL: the search did not run"; exit 1; }
+          if [ -n "$out" ]; then echo "FAIL: sharp/libvips is in the image:"; echo "$out"; exit 1; fi
+          echo "PASS: no sharp or libvips in the image (control found next)"
 
       - name: Container logs
         if: always()

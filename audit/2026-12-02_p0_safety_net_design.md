@@ -71,7 +71,7 @@ Path-filtered workflow (`backend/**` → backend; `web/**`, `shared/**`, `packag
   - `GET /` → 200; `/_next/image?...` → **404** (W1 regression guard); a static PNG → 200;
   - signed-out `/dashboard` → redirect to `/?auth_redirect=true` (the middleware is the only auth gate and W3 renames it) *[F9]*;
   - `/api/og/default` → 200 `image/png` *[F9]*;
-  - informational: whether `sharp` is in the standalone output.
+  - informational: whether `sharp` is in the standalone output. *(2026-12-03: now a guard — the image must carry no sharp or libvips; [web dead weight](2026-12-03_web_dead_weight_design.md).)*
 - **Mutation proof, once, on the branch:** model download forced to fail → backend smoke red; `unoptimized` removed → web smoke red; `embed` monkeypatched to zeros → inference check red. Scratch commits dropped before merge.
 
 ### P0.5 — Supply-chain watch

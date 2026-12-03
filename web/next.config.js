@@ -20,6 +20,9 @@ const nextConfig = {
     // unauthenticated caller. With `unoptimized` the route 404s. Cost: our
     // three local PNGs ship as-is and the Clerk avatar loads direct from
     // img.clerk.com (CSP already allows img-src https:). Revisit at Next 16.
+    // sharp is no longer installed (2026-12-03, web dead weight): turning the
+    // optimiser back on also needs it re-added — Next 14 standalone refuses
+    // /_next/image without sharp.
     unoptimized: true,
     remotePatterns: [
       {

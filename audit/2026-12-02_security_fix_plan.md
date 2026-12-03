@@ -44,7 +44,7 @@ V = verified (run, or read in source). I = inferred.
 The analysis found that the existing gates would miss most of the regressions these upgrades can cause. Build the net first.
 - **CI builds both production Docker images and boots them** (no push). Today CI never builds an image, installs PyPI torch rather than `+cpu`, and runs only `tests/unit`.
   - Backend image: run **`entrypoint.sh` itself** (alembic + `download_models.py`), assert the log line "Embedding model loaded successfully" — `/api/v1/health/` is liveness only and `warmup_ml_models` swallows load errors (`main.py:69-70`), so a broken torch stack deploys "healthy" *[R5]*. Then exercise pypdf, Pillow and WeasyPrint inside the image.
-  - Web image: `node -e "require('sharp')"` (musl binary loads), `node server.js`, GET `/`.
+  - Web image: ~~`node -e "require('sharp')"` (musl binary loads)~~ (sharp removed 2026-12-03, [web dead weight](2026-12-03_web_dead_weight_design.md); CI now asserts it is absent), `node server.js`, GET `/`.
 - CI: add `npm run typecheck`; run backend `tests/integration` too.
 - ~~HARD BLOCKER before W2 — CI tests the wrong web tree [R3]~~ **Corrected 2026-12-02 (P0 design review): false.** npm inside `web/` installs from the root lock; CI builds Next 14.2.35, as production does. `web/package-lock.json` is stale and only the cache key — P0.1 deletes it. **P0 detail now lives in [P0 design rev 2](2026-12-02_p0_safety_net_design.md), which supersedes this section.**
 - **Missing tests** (each named by the analysis as a gap that would let a regression through):
@@ -111,10 +111,10 @@ Code changes required:
 
 ### W2 — Web near-term. ~1 session
 - **Added 2026-12-02 by P0.5:** `npm audit fix` (no `--force`) also clears five transitive HIGHs not named above (fast-uri, browserslist, nanoid, source-map-js, brace-expansion). trivy sees npm's own bundled deps in `node:20-alpine` (`tar`, `cross-spawn` CRITICAL; pacote, sigstore, ip-address) plus 14 Alpine HIGHs (openssl ×8, busybox, musl, zlib): the Node 22 base bump must take a current Alpine and clear them — re-run trivy to prove it.
-- `sharp ^0.35.6` (defence in depth behind W1; Next 14 loads our root sharp via `require(NEXT_SHARP_PATH || "sharp")`, V; none of Next's calls are in the 0.34/0.35 breaking lists, V), `@sentry/nextjs ^10.78.0`, `postcss ^8.5.34`, `@types/node ^22`; rebuild root lock with **npm 11** (npm 10.9.9 crashes "reading 'edgesOut'"); `npm audit fix` twice, no `--force`.
+- ~~`sharp ^0.35.6`~~ **sharp REMOVED instead, 2026-12-03** ([web dead weight](2026-12-03_web_dead_weight_design.md)): nothing used it once W1 turned the optimiser off. `@sentry/nextjs ^10.78.0`, `postcss ^8.5.34`, `@types/node ^22`; rebuild root lock with **npm 11** (npm 10.9.9 crashes "reading 'edgesOut'"); `npm audit fix` twice, no `--force`.
 - **Node 20 (EOL 2026-04-30) → 22** in `web/Dockerfile` (both stages) and `ci.yml:82`. Node 22 is EOL 2027-04-30, so W3 moves to 24.
 - Measured result: npm audit 44 (3 crit / 13 high) → 11 (1 crit / 4 high). The remaining runtime critical is `next` itself — version-rule only once W1 is in; real residual = RSC DoS highs, fixed only by W3.
-- Verify: musl sharp binary loads in the image (`node -e "require('sharp')"` in the container); Sentry receives a browser event; OG cards render.
+- Verify: Sentry receives a browser event; OG cards render.
 
 ### B5 — WeasyPrint 62.3 → 70.0. ~½ session
 **Every PDF export fails on 70 as the code stands (V, probed):** `default_url_fetcher` removed (`checks.py:93`); a plain-function fetcher raises `AttributeError: _fail_on_errors`. Rewrite as `URLFetcher(allowed_protocols={"data"}, allow_redirects=False)` (or a subclass). The P0 production-fetcher test is the gate.

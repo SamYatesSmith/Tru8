@@ -25,7 +25,8 @@
 # are reported, never fail): dompurify,
 # satori, terser, fflate, glob, minimatch, @opentelemetry/*, @babel/core,
 # baseline-browser-mapping. (B2, 2026-12-03: pypdf2 left the lock; bleach 6.4.0
-# has no advisory. B3, 2026-12-03: opentelemetry-* and protobuf left the lock.)
+# has no advisory. B3, 2026-12-03: opentelemetry-* and protobuf left the lock.
+# Web dead weight, 2026-12-03: sharp left the web app and the lock.)
 
 packages:
   # ---- Python (backend/constraints.txt + backend/Dockerfile) --------------
@@ -95,12 +96,6 @@ packages:
     name: "@sentry/nextjs"
     version: 10.53.1
     reason: GHSA-mchm tunnel-route bypass - no tunnelRoute configured (plan §0); -> ^10.78.0
-    phase: W2
-    review_by: 2026-12-11
-  - ecosystem: npm
-    name: sharp
-    version: 0.33.5
-    reason: libvips/libheif/librsvg - unreachable while W1 keeps the optimiser off; -> ^0.35.6 (defence in depth)
     phase: W2
     review_by: 2026-12-11
   - ecosystem: npm
