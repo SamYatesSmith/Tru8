@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Bake the embedding model into the image at BUILD time (B3).
 
-Run by the Dockerfile as `python -m scripts.download_models`, with
-SENTENCE_TRANSFORMERS_HOME pointing at the image's read-only model folder.
+Run by the Dockerfile as `python scripts/download_models.py` (it puts the
+backend on sys.path itself), as root, with SENTENCE_TRANSFORMERS_HOME pointing
+at /opt/tru8-models, which the app user can then only read.
 Downloads exactly the pinned revision (app/core/ml_models.py) and exits
 non-zero if it cannot: a failed download fails the BUILD, so Railway keeps
 the previous deploy live. (It used to run on every boot, never found its own

@@ -70,11 +70,20 @@ def test_a_direct_reference_in_the_freeze_is_refused(lm):
         lm.parse_pins("en-core-web-sm @ file:///tmp/x.whl\n", "freeze")
 
 
+def test_an_editable_install_in_the_freeze_is_refused(lm):
+    with pytest.raises(ValueError, match="editable install"):
+        lm.parse_pins("-e git+https://example.invalid/x.git#egg=x\n", "freeze")
+
+
+def test_a_dockerfile_pinning_twice_is_refused(lm):
+    with pytest.raises(ValueError, match="pins torch twice"):
+        lm.dockerfile_pins("torch==2.5.1+cpu\ntorch==2.6.0+cpu\n")
+
+
 def test_the_real_lock_and_dockerfile_parse(lm):
     lock = lm.parse_pins(
         (REPO / "backend" / "constraints.txt").read_text(encoding="utf-8"), "lock"
     )
     assert "fastapi" in lock and "torch" not in lock and "setuptools" not in lock
     text = (REPO / "backend" / "Dockerfile").read_text(encoding="utf-8")
-    docker = {m.group(1): m.group(2) for m in lm._DOCKER_PIN.finditer(text)}
-    assert docker == {"torch": "2.5.1+cpu", "setuptools": "84.2.1"}
+    assert lm.dockerfile_pins(text) == {"torch": "2.5.1+cpu", "setuptools": "84.2.1"}

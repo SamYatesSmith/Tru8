@@ -30,12 +30,29 @@ def parse_pins(text: str, what: str) -> dict[str, str]:
     pins: dict[str, str] = {}
     for raw in text.splitlines():
         line = raw.split("#", 1)[0].strip()
-        if not line or line.startswith("-"):
+        if not line:
+            continue
+        if line.startswith(("-e", "--editable")):
+            # An editable install cannot be pinned by version: fail closed.
+            raise ValueError(f"{what}: editable install: {raw.strip()!r}")
+        if line.startswith("-"):
             continue
         m = _PIN.match(line.split(";", 1)[0].strip())
         if not m:
             raise ValueError(f"{what}: not a name==version pin: {raw.strip()!r}")
         pins[canon(m.group(1))] = m.group(2)
+    return pins
+
+
+def dockerfile_pins(text: str) -> dict[str, str]:
+    pins: dict[str, str] = {}
+    for m in _DOCKER_PIN.finditer(text):
+        prev = pins.get(m.group(1))
+        if prev and prev != m.group(2):
+            raise ValueError(
+                f"Dockerfile pins {m.group(1)} twice ({prev}, {m.group(2)})"
+            )
+        pins[m.group(1)] = m.group(2)
     return pins
 
 
@@ -74,10 +91,7 @@ def main(argv: list[str]) -> int:
     dockerfile = Path(argv[2]) if len(argv) == 3 else constraints.parent / "Dockerfile"
     lock = parse_pins(constraints.read_text(encoding="utf-8"), str(constraints))
     image = parse_pins(freeze.read_text(encoding="utf-8"), str(freeze))
-    docker = {
-        m.group(1): m.group(2)
-        for m in _DOCKER_PIN.finditer(dockerfile.read_text(encoding="utf-8"))
-    }
+    docker = dockerfile_pins(dockerfile.read_text(encoding="utf-8"))
     problems = compare(lock, image, docker)
     for p in problems:
         print(f"::error::{p}")
