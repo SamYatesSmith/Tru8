@@ -320,6 +320,12 @@ jobs:
             --build-arg NEXT_PUBLIC_SUBSCRIPTIONS_ENABLED=false \
             .
 
+      - name: Image size
+        # Web dead-weight step records before/after (audit/2026-12-03_web_dead_weight_design.md §4).
+        run: |
+          size=$(docker image inspect -f '{{.Size}}' "$IMAGE")
+          echo "WEB IMAGE SIZE: $size bytes ($((size / 1048576)) MB)"
+
       - name: Run the image
         # clerkMiddleware runs on / and needs a secret key at runtime.
         run: |
