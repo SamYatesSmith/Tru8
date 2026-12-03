@@ -15,7 +15,12 @@
  * string literal shaped like an import (e.g. a code sample on a docs page), and
  * a runtime dependency used only by `import type` passes although it belongs
  * in devDependencies. Comments are stripped before matching, so a package
- * named only in a comment does not count.
+ * named only in a comment does not count; but the stripper is a regex, so a
+ * string holding `/*` and a later one holding `*\/` can swallow the code
+ * between them. `require.resolve('pkg')`, `vi.mock('pkg')` and template-literal
+ * `import(\`pkg\`)` are not recognised (nothing relies on them today).
+ * Each INDIRECT reason that points at a file is anchored: the file must still
+ * say it, so deleting the use turns this red.
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -40,8 +45,18 @@ const INDIRECT: Record<string, string> = {
   eslint: 'next lint',
   'eslint-config-next': '.eslintrc.json extends next/core-web-vitals',
   autoprefixer: 'postcss.config.js plugin key',
-  postcss: "Next's CSS pipeline; peer of tailwindcss and autoprefixer",
+  postcss: "Next's CSS pipeline; a peer of autoprefixer; pins the hoisted postcss (W2 bumps it)",
   jsdom: 'the vitest environment (vitest.config.ts environment: "jsdom")',
+};
+
+// Where an INDIRECT reason points at one of our files, that file must still
+// say it (a pattern), so removing the use leaves the package flagged.
+const ANCHORS: Record<string, [string, RegExp]> = {
+  jsdom: ['vitest.config.ts', /environment:\s*['"]jsdom['"]/],
+  autoprefixer: ['postcss.config.js', /\bautoprefixer\s*:/],
+  'eslint-config-next': ['.eslintrc.json', /"extends"\s*:\s*\[?\s*"next\//],
+  '@tru8/shared': ['tsconfig.json', /"@shared\/\*"\s*:/],
+  '@types/d3-force': ['components/evidence-views/cartographer/EvidenceMap.tsx', /from ['"]d3-force['"]/],
 };
 
 // shared/package.json is covered too: its devDependencies need a reason.
@@ -113,6 +128,22 @@ describe('every web dependency is used', () => {
       ),
       'INDIRECT lists packages our code imports directly',
     ).toEqual([]);
+  });
+
+  it('INDIRECT reasons still hold where they point at a file', () => {
+    const broken = Object.entries(ANCHORS)
+      .filter(([, [file, re]]) => !re.test(readFileSync(join(WEB, file), 'utf8')))
+      .map(([name, [file]]) => `${name} (${file})`);
+    expect(broken, 'INDIRECT reasons whose anchor is gone: remove the package or fix the reason').toEqual([]);
+    const nextPeers = JSON.parse(
+      readFileSync(join(WEB, '..', 'node_modules', 'next', 'package.json'), 'utf8'),
+    ).peerDependencies as Record<string, string>;
+    expect(nextPeers, 'react-dom is listed as needed by next').toHaveProperty('react-dom');
+  });
+
+  it('the root package.json declares no packages', () => {
+    const root = JSON.parse(readFileSync(join(WEB, '..', 'package.json'), 'utf8'));
+    expect([...Object.keys(root.dependencies ?? {}), ...Object.keys(root.devDependencies ?? {})]).toEqual([]);
   });
 
   it('shared/package.json declares nothing without a reason', () => {

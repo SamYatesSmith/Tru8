@@ -3,7 +3,7 @@ name: Images
 # Build and boot the REAL deploy images (P0.4, audit/2026-12-02_p0_safety_net_design.md).
 #
 # ci.yml tests the code in a venv; Railway ships a Docker image. Native
-# libraries (Pango/Cairo for WeasyPrint, libvips for sharp, libwebp in Pillow),
+# libraries (Pango/Cairo for WeasyPrint, libwebp in Pillow),
 # the CPU torch wheel, the model download and the entrypoint's migration logic
 # exist only in the image, so only this workflow can see a dependency phase
 # break them.
@@ -387,7 +387,9 @@ jobs:
         # silently, possibly nested under next/node_modules: search the whole
         # tree. A positive control proves the search itself ran.
         run: |
-          out=$(docker run --rm --entrypoint sh "$IMAGE" -c '
+          # As root: the app user may not read every directory, and an unreadable
+          # one would make find exit non-zero (a misleading "did not run").
+          out=$(docker run --rm --user 0 --entrypoint sh "$IMAGE" -c '
             find /app -type d -path "*/node_modules/next" -print | grep -q . || { echo "CONTROL FAILED: next not found"; exit 3; }
             find /app \( -type d \( -path "*/node_modules/sharp" -o -path "*/node_modules/@img/sharp-*" \) -o -name "libvips*.so*" \) -print
           ') || { echo "$out"; echo "FAIL: the search did not run"; exit 1; }
