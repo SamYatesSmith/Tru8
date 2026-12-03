@@ -41,7 +41,7 @@ readability-lxml==0.8.1
 bleach==6.1.0
 
 youtube-transcript-api==0.6.1
-Pillow==10.3.0  # Updated from 10.2.0 (CVE-2024-28219)
+Pillow==13.0.0  # Updated from 10.2.0 (CVE-2024-28219)
 beautifulsoup4==4.12.3  # Fact-check parser HTML extraction
 tldextract==5.1.1  # Phase 3: Domain credibility framework
 weasyprint==62.3  # PDF report generation (modern CSS support)

@@ -113,7 +113,7 @@ opentelemetry-util-http==0.43b0
 packaging==26.3
 pdfminer.six==20251230
 pdfplumber==0.11.9
-pillow==10.3.0
+pillow==13.0.0
 preshed==3.0.13
 prometheus-client==0.19.0
 protobuf==4.25.9
