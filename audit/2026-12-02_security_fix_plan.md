@@ -80,6 +80,7 @@ The analysis found that the existing gates would miss most of the regressions th
 - Tests (pulled forward from P0): authed upload, unauthenticated upload (401, body not read), oversize with and without `Content-Length` (413), **preflight OPTIONS from the web origin (200 + CORS headers)**, error responses carry CORS headers.
 
 ### B2 — Untrusted-file parsers. ~1 session
+**✅ SHIPPED 2026-12-03 (`9a2020e`..`ae4da72`, live `f92dea3`), prod checks pass.** Corrections and extras (soupsieve 4.1.4, MPO fix, no `Image.open` in `checks.py`): [B2 design](2026-12-03_b2_file_parsers_design.md).
 - **Added 2026-12-02 by the P0.5 audit (plan gap):** `soupsieve` 2.10 → 4.0.0 (two HIGH advisories; not reachable today — the backend never calls bs4 `.select()` — but cheap to close). Check bs4 compatibility in the same PR.
 - `PyPDF2` → `pypdf` 7.2.0: `from pypdf import PdfReader` at `pdf_evidence.py:126`; keep the 20 MB cap and the parse semaphore. Smoke parity on a generated PDF already matched (V); the new real-PDF test plus the 7.8 MB treaty PDF from 2026-07-23 must match too.
 - `pillow` 10.3.0 → 13.0.0: no removed API in use (V). Harden `Image.open(..., formats=["JPEG","PNG","GIF","BMP","WEBP"])` — exactly the accepted upload types (`checks.py:346`, `ingest.py:434`); rev 2 omitted BMP and would have broken BMP uploads *[R2]*.
