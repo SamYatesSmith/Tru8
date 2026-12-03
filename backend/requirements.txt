@@ -38,7 +38,7 @@ svix==1.30.0  # F-AUTH-02: Clerk webhook signature verification
 # Content Processing
 trafilatura==1.6.3
 readability-lxml==0.8.1
-bleach==6.1.0
+bleach==6.4.0
 
 youtube-transcript-api==0.6.1
 Pillow==10.3.0  # Updated from 10.2.0 (CVE-2024-28219)
