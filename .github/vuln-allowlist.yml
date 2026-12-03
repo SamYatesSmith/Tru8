@@ -22,9 +22,9 @@
 # the Dockerfile's torch pins (167 advisories / 15 packages) and
 # `npm audit --omit=dev` on the root lock (82 advisories / 27 package
 # versions). Packages with only MODERATE/LOW advisories need no entry (they
-# are reported, never fail): bleach, opentelemetry-api, dompurify,
+# are reported, never fail): opentelemetry-api, dompurify,
 # satori, terser, fflate, glob, minimatch, @opentelemetry/*, @babel/core,
-# baseline-browser-mapping. (pypdf2 left the lock with B2, 2026-12-03.)
+# baseline-browser-mapping. (B2, 2026-12-03: pypdf2 left the lock; bleach 6.4.0 has no advisory.)
 
 packages:
   # ---- Python (backend/constraints.txt + backend/Dockerfile) --------------

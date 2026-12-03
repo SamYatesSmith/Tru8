@@ -322,16 +322,17 @@ class CreateCheckRequest(BaseModel):
     )
 
 
-# The multipart body is parsed INSIDE the route, after auth (B1b). Declaring
-# `file: UploadFile = File(...)` made FastAPI parse the whole form before it
-# resolved `get_current_user`, so anyone could make us parse a multipart body
-# by sending one with a made-up token. This schema keeps the documented
-# contract that the parameter used to generate.
 # Extensions the upload route accepts. The OCR ingest path opens them with
 # Pillow restricted to the matching formats (ingest.ACCEPTED_IMAGE_FORMATS);
 # a test keeps the two lists in step (B2).
 ACCEPTED_UPLOAD_EXTENSIONS = (".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp")
 
+
+# The multipart body is parsed INSIDE the route, after auth (B1b). Declaring
+# `file: UploadFile = File(...)` made FastAPI parse the whole form before it
+# resolved `get_current_user`, so anyone could make us parse a multipart body
+# by sending one with a made-up token. This schema keeps the documented
+# contract that the parameter used to generate.
 _UPLOAD_OPENAPI = {
     "requestBody": {
         "required": True,
