@@ -123,6 +123,12 @@ jobs:
       - name: Build the image (as Railway does — context backend/, backend/Dockerfile)
         run: docker build -t "$IMAGE" backend
 
+      - name: Image size
+        # B3 records before/after (audit/2026-12-03_b3_dead_weight_design.md §4).
+        run: |
+          docker image inspect -f '{{.Size}}' "$IMAGE" | awk '{printf "IMAGE SIZE: %d bytes (%.0f MB)
+", $1, $1/1048576}'
+
       - name: pip freeze of the image
         # Feeds P0.5's audit of what actually ships (torch included).
         run: |
