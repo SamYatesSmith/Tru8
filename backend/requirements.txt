@@ -45,7 +45,7 @@ bleach==6.4.0
 youtube-transcript-api==0.6.1
 Pillow==13.0.0  # B2 2026-12-03 (was 10.3.0); OCR opens with a formats= allowlist
 beautifulsoup4==4.12.3  # Fact-check parser HTML extraction
-weasyprint==62.3  # PDF report generation (modern CSS support)
+weasyprint==70.0  # PDF report generation (modern CSS support)
 pydyf>=0.10.0,<0.12  # WeasyPrint PDF backend (0.12 has breaking API change)
 jinja2==3.1.6  # Template engine for PDF reports
 pypdf==7.2.0  # PDF metadata (replaced PyPDF2 3.0.1, B2 2026-12-03)
