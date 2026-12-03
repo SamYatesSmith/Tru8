@@ -123,9 +123,9 @@ class PDFEvidenceExtractor:
     def _extract_pdf_metadata(self, pdf_bytes: BytesIO) -> Dict[str, Any]:
         """Extract PDF metadata (title, author, pages)"""
         try:
-            import PyPDF2
+            from pypdf import PdfReader
 
-            reader = PyPDF2.PdfReader(pdf_bytes)
+            reader = PdfReader(pdf_bytes)
             metadata = reader.metadata or {}
 
             return {

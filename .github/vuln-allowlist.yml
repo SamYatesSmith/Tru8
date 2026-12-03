@@ -22,24 +22,12 @@
 # the Dockerfile's torch pins (167 advisories / 15 packages) and
 # `npm audit --omit=dev` on the root lock (82 advisories / 27 package
 # versions). Packages with only MODERATE/LOW advisories need no entry (they
-# are reported, never fail): bleach, pypdf2, opentelemetry-api, dompurify,
+# are reported, never fail): bleach, opentelemetry-api, dompurify,
 # satori, terser, fflate, glob, minimatch, @opentelemetry/*, @babel/core,
-# baseline-browser-mapping.
+# baseline-browser-mapping. (pypdf2 left the lock with B2, 2026-12-03.)
 
 packages:
   # ---- Python (backend/constraints.txt + backend/Dockerfile) --------------
-  - ecosystem: pypi
-    name: pillow
-    version: 10.3.0
-    reason: Only Image.open header reads on signed-in uploads (ingest.py); bump to 13.0.0 + formats= allowlist
-    phase: B2
-    review_by: 2026-12-11
-  - ecosystem: pypi
-    name: nltk
-    version: 3.10.3
-    reason: Not imported by our code (plan §0); housekeeping bump to 3.10.4 (fixes all, incl. the critical)
-    phase: B2
-    review_by: 2026-12-11
   - ecosystem: pypi
     name: protobuf
     version: 4.25.9
@@ -94,17 +82,6 @@ packages:
     reason: Triaged NOT reachable in plan §0 [R11] (local-lock / Windows only). Not scheduled; fixed in 4.2.1
     phase: ACCEPTED (plan §0, not reachable) - no phase
     review_by: 2027-01-02
-  - ecosystem: pypi
-    name: soupsieve
-    version: "2.10"
-    reason: >-
-      PLAN GAP - not in the security plan. GHSA-mmhr (HIGH, fixed 4.0.0) is
-      polynomial time in document nesting depth for descendant-combinator
-      selectors; GHSA-6655 (HIGH, 3.0.2) is selector-regex backtracking.
-      Our backend code makes no bs4 .select() call (checked 2026-12-02), so
-      likely unreachable unless a third-party library selects on fetched HTML.
-    phase: UNPLANNED - founder
-    review_by: 2026-12-16
 
   # ---- npm (root package-lock.json, --omit=dev) ---------------------------
   - ecosystem: npm

@@ -4,6 +4,7 @@
 Run inside the running production container by `.github/workflows/images.yml`:
 
     docker exec <container> python -m scripts.image_smoke
+    python -m scripts.image_smoke pdf_parse images html   # a subset, by name
 
 Each check prints one PASS/FAIL line; the exit code is non-zero if any failed.
 These are the things a dependency upgrade (B2, B5, B6, the torch/transformers
@@ -18,10 +19,15 @@ libraries:
               at boot proves load, not inference. Asserts real 384-d unit vectors
               and that a paraphrase scores closer than an unrelated sentence.
   pdf_parse   a generated multi-page PDF through `pdf_evidence`'s own parser
-              (PyPDF2 metadata + pdfplumber page search). The metadata reader
+              (pypdf metadata + pdfplumber page search). The metadata reader
               swallows exceptions into fallback values, so exact values are
               asserted, not merely "no exception".
-  images      Image.open + load for every format the upload route accepts.
+  images      Image.open + load, restricted to ingest's ACCEPTED_IMAGE_FORMATS
+              exactly as the OCR path opens uploads, for every accepted format;
+              a multi-picture JPEG (MPO) must open, a TIFF must be refused.
+  html        bs4 + soupsieve: `.select()` works (soupsieve is imported by
+              `import bs4`, so a broken one stops boot), and bleach.clean gives
+              the pinned output on our call shape.
   pdf_render  WeasyPrint render with the PRODUCTION url fetcher
               (`checks._block_pdf_network_fetch`) and the embedded brand fonts:
               a valid PDF, the external <img> refused, the data: image served.
@@ -64,6 +70,7 @@ def check(name):
                 f"{'PASS' if ok else 'FAIL'} {name} ({took:.1f}s) {detail}", flush=True
             )
 
+        run.check_name = name
         return run
 
     return wrap
@@ -187,25 +194,60 @@ def pdf_parse():
 
 # ── images ───────────────────────────────────────────────────────────────────
 
-# The upload route accepts .jpg .jpeg .png .gif .bmp .webp (checks.py).
-IMAGE_FORMATS = ["JPEG", "PNG", "GIF", "BMP", "WEBP"]
-
 
 @check("images")
 def images():
     from PIL import Image
 
-    opened = []
-    for fmt in IMAGE_FORMATS:
+    from app.pipeline.ingest import ACCEPTED_IMAGE_FORMATS
+
+    def saved(fmt, **kwargs):
         buf = io.BytesIO()
-        Image.new("RGB", (32, 16), (10, 120, 200)).save(buf, format=fmt)
-        buf.seek(0)
-        with Image.open(buf) as img:
+        Image.new("RGB", (32, 16), (10, 120, 200)).save(buf, format=fmt, **kwargs)
+        return buf.getvalue()
+
+    opened = []
+    for fmt in ACCEPTED_IMAGE_FORMATS:
+        with Image.open(io.BytesIO(saved(fmt)), formats=ACCEPTED_IMAGE_FORMATS) as img:
             img.load()
             assert img.format == fmt, f"{fmt} opened as {img.format}"
             assert img.size == (32, 16), f"{fmt} size {img.size}"
         opened.append(fmt)
-    return ",".join(opened)
+
+    frames = [Image.new("RGB", (32, 16), c) for c in ((200, 0, 0), (0, 200, 0))]
+    buf = io.BytesIO()
+    frames[0].save(buf, format="MPO", save_all=True, append_images=frames[1:])
+    with Image.open(io.BytesIO(buf.getvalue()), formats=ACCEPTED_IMAGE_FORMATS) as img:
+        assert img.format == "MPO", f"MPO opened as {img.format}"
+    opened.append("MPO")
+
+    try:
+        Image.open(io.BytesIO(saved("TIFF")), formats=ACCEPTED_IMAGE_FORMATS)
+    except Exception as exc:  # noqa: BLE001
+        assert "cannot identify image file" in str(exc), exc
+    else:
+        raise AssertionError("TIFF opened despite the formats allowlist")
+    return ",".join(opened) + "; TIFF refused"
+
+
+# ── html ─────────────────────────────────────────────────────────────────────
+
+
+@check("html")
+def html():
+    import bleach
+    import soupsieve
+    from bs4 import BeautifulSoup
+
+    soup = BeautifulSoup(
+        "<div><p>one</p><section><p>two</p></section></div>", "html.parser"
+    )
+    assert [p.text for p in soup.select("div > p")] == ["one"]
+    assert soup.select_one("section p").text == "two"
+
+    out = bleach.clean("<p>a < b <script>x</script>end</p>", tags=["p"], strip=True)
+    assert out == "<p>a &lt; b xend</p>", out
+    return f"soupsieve {soupsieve.__version__}, bleach {bleach.__version__}"
 
 
 # ── pdf_render ───────────────────────────────────────────────────────────────
@@ -270,8 +312,16 @@ def brotli_decode():
     return f"{len(body)} bytes decoded"
 
 
-def main() -> int:
-    for run in (embedding, pdf_parse, images, pdf_render, brotli_decode):
+ALL = (embedding, pdf_parse, images, html, pdf_render, brotli_decode)
+
+
+def main(names: list[str]) -> int:
+    known = {run.check_name: run for run in ALL}
+    unknown = [n for n in names if n not in known]
+    if unknown:
+        print(f"unknown check(s): {', '.join(unknown)}; known: {', '.join(known)}")
+        return 2
+    for run in [known[n] for n in names] if names else ALL:
         run()
     failed = [name for name, ok, _ in RESULTS if not ok]
     print(
@@ -283,4 +333,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

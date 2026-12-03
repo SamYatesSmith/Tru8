@@ -90,3 +90,49 @@ async def test_malformed_image_fails_cleanly(uploads, vision):
     assert "cannot identify image file" in result["error"]
     assert result["content"] == ""
     assert vision == []
+
+
+def _variant_bytes(fmt: str, **kwargs) -> bytes:
+    frames = [Image.new("RGB", (32, 16), c) for c in ((10, 120, 200), (200, 120, 10))]
+    buf = io.BytesIO()
+    if kwargs.pop("animated", False):
+        frames[0].save(
+            buf,
+            format=fmt,
+            save_all=True,
+            append_images=frames[1:],
+            duration=100,
+            loop=0,
+        )
+    else:
+        frames[0].save(buf, format=fmt, **kwargs)
+    return buf.getvalue()
+
+
+# (Pillow save format, save options, extension, MIME) — common real-world
+# variants of the accepted formats (B2 review R10).
+VARIANTS = [
+    ("JPEG", {"progressive": True}, ".jpg", "image/jpeg"),
+    ("GIF", {"animated": True}, ".gif", "image/gif"),
+    ("WEBP", {"animated": True}, ".webp", "image/webp"),
+]
+
+
+@pytest.mark.parametrize(
+    "fmt,opts,ext,mime",
+    VARIANTS,
+    ids=["progressive-jpeg", "animated-gif", "animated-webp"],
+)
+async def test_accepted_format_variants_open_and_reach_ocr(
+    uploads, vision, fmt, opts, ext, mime
+):
+    """B2: progressive JPEG and animated GIF/WEBP still open in the OCR path."""
+    data = _variant_bytes(fmt, **dict(opts))
+    path = uploads / f"v{ext}"
+    path.write_bytes(data)
+
+    result = await ImageIngester().process(f"uploads/v{ext}")
+
+    assert result["success"] is True, result
+    assert tuple(result["metadata"]["image_size"]) == (32, 16)
+    assert vision == [("gemini", mime, len(data))]

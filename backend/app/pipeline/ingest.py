@@ -32,6 +32,13 @@ USER_AGENTS = [
 ]
 
 
+# The formats Pillow may try when the OCR path opens an uploaded image: exactly
+# those of the upload route's extensions (checks.ACCEPTED_UPLOAD_EXTENSIONS).
+# Anything else (TIFF, PSD, ICO, EPS, ...) is refused before its decoder runs,
+# the same way a malformed file is (B2, audit/2026-12-03_b2_file_parsers_design.md).
+ACCEPTED_IMAGE_FORMATS = ("JPEG", "PNG", "GIF", "BMP", "WEBP")
+
+
 class BaseIngester:
     """Base class for content ingesters"""
 
@@ -421,7 +428,7 @@ class ImageIngester(BaseIngester):
                     "content": "",
                 }
 
-            image = Image.open(io.BytesIO(image_bytes))
+            image = Image.open(io.BytesIO(image_bytes), formats=ACCEPTED_IMAGE_FORMATS)
 
             # Detect MIME type from PIL format
             fmt = (image.format or "PNG").upper()
@@ -429,6 +436,9 @@ class ImageIngester(BaseIngester):
                 "PNG": "image/png",
                 "JPEG": "image/jpeg",
                 "JPG": "image/jpeg",
+                # Multi-picture JPEG (phone cameras): Pillow's JPEG opener
+                # reports it as MPO. It used to fall through to image/png.
+                "MPO": "image/jpeg",
                 "GIF": "image/gif",
                 "WEBP": "image/webp",
                 "BMP": "image/bmp",

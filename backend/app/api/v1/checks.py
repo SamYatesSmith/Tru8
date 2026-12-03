@@ -327,6 +327,11 @@ class CreateCheckRequest(BaseModel):
 # resolved `get_current_user`, so anyone could make us parse a multipart body
 # by sending one with a made-up token. This schema keeps the documented
 # contract that the parameter used to generate.
+# Extensions the upload route accepts. The OCR ingest path opens them with
+# Pillow restricted to the matching formats (ingest.ACCEPTED_IMAGE_FORMATS);
+# a test keeps the two lists in step (B2).
+ACCEPTED_UPLOAD_EXTENSIONS = (".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp")
+
 _UPLOAD_OPENAPI = {
     "requestBody": {
         "required": True,
@@ -407,7 +412,7 @@ async def _store_upload(form, current_user: dict) -> dict:
     # Generate unique filename
     file_id = str(uuid.uuid4())
     file_extension = Path(file.filename).suffix.lower()
-    if file_extension not in [".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp"]:
+    if file_extension not in ACCEPTED_UPLOAD_EXTENSIONS:
         raise HTTPException(
             status_code=400,
             detail="Unsupported image format. Supported: jpg, jpeg, png, gif, bmp, webp",
