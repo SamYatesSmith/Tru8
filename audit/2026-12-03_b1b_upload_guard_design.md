@@ -114,6 +114,8 @@ Health. `POST /api/v1/checks/upload` with no auth → 401 + CORS header for `htt
   1. A client aborting mid-upload raised an unhandled `ClientDisconnect` (an ERROR log, a likely Sentry event). The route now returns the quiet 400 FastAPI used to give, and a test covers it (mutation-checked).
   2. The CI step's `cat` lines could fail on a missing body file (curl exits 56 after the server's early close), so they now tolerate it, and the chunked check retries once on `000`.
   3. Accepted; see §6.
+- `0ae6535`: the fixes above. CI run green (4,974 passed) and the Images real-server step green on Linux.
+- **Deployed 2026-12-03:** `main` fast-forwarded to `0ae6535` (founder-approved); Railway live in ~80 s. Prod checks §5: 11/11 pass (health on `0ae6535`; 401 + CORS + `www-authenticate`; forged bearer 401 in 0.2 s; 8 MiB → 413 + CORS with the upload message; 3 MiB JSON → 413; preflight 200; `/mcp/` tools/list 3 tools; health after). Owed: one signed-in dashboard image upload.
 
 ## 7. Rollback
 One commit, no migration. `git revert` or Railway "redeploy previous". The limits can be raised by env without a deploy of new code.

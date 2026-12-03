@@ -73,6 +73,7 @@ The analysis found that the existing gates would miss most of the regressions th
 - Verify: full pytest; health; one live check (exercises evidence fetch → brotli path); a signed-in upload.
 
 ### B1b — Pre-auth upload guard + body cap (after P0: it is new request-path code, not a bump) *[R4]*. ~1 session
+**✅ SHIPPED 2026-12-03 (`01f3f5f`..`0ae6535`), prod checks 11/11.** The guard described below was not enough on its own: see [B1b design](2026-12-03_b1b_upload_guard_design.md) §1 (the route now authenticates before parsing; Sentry no longer reads bodies).
 - **Pure ASGI guard scoped to `/api/v1/checks/upload`:** reject without an `Authorization` header and reject bodies over 7 MB **before** the body is read — check `Content-Length` AND count bytes as they stream (chunked bodies carry no length). Closes the unauthenticated half of hole #3 ahead of B4.
 - **CORS is the trap:** the web uploads cross-origin (www → api) and the browser preflight carries no `Authorization`. The guard must **pass OPTIONS through** and be **registered BEFORE the CORS `add_middleware`** (last added = outermost; the `main.py:335` / `mcp_cors.py` lesson) so CORS wraps it — otherwise preflight gets 401 and the guard's own 401/413 lack CORS headers, and web uploads break.
 - **App-wide body cap**, also stream-counted, sized above the largest legitimate request: agent `/check` payloads, Stripe (`payments.py:164`) and Svix (`webhooks.py:348`) bodies (small), and the mounted **`/mcp`**, which has no cap until mcp 1.30 (4 MB).
