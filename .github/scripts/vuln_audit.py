@@ -4,9 +4,11 @@
 Two subcommands, both run by .github/workflows/audit.yml:
 
   python-input  Build pip-audit's input: backend/constraints.txt (every pinned
-                backend package) plus the torch/torchvision pins read from
-                backend/Dockerfile (constraints.txt excludes them, so without
-                this pip-audit never sees torch). Direct-URL lines and +local
+                backend package) plus the torch and setuptools pins (and
+                torchvision, if pinned) read from backend/Dockerfile
+                (constraints.txt excludes them, so without this pip-audit
+                never sees them; B3 added setuptools, which ships outside the
+                lock and once carried a HIGH). Direct-URL lines and +local
                 version suffixes are stripped (pip-audit --disable-pip rejects
                 the first; the second can defeat OSV version matching).
 
@@ -97,7 +99,11 @@ def ghsa_ids(*values) -> list[str]:
 # --------------------------------------------------------------------------
 
 _LOCAL_RE = re.compile(r"^(\S+?==[^\s;#+]+)\+[^\s;#]+")
-_DOCKER_PIN_RE = re.compile(r"(?<![\w.-])(torch|torchvision)==([0-9][^\s\\;#]*)")
+_DOCKER_PIN_RE = re.compile(
+    r"(?<![\w.-])(torch|torchvision|setuptools)==([0-9][^\s\\;#]*)"
+)
+# Must be pinned in the Dockerfile; torchvision is read if present (B3 removed it).
+_DOCKER_REQUIRED = {"torch", "setuptools"}
 
 
 def _strip_local(line: str) -> str:
@@ -106,7 +112,7 @@ def _strip_local(line: str) -> str:
 
 def build_python_input(constraints_text: str, dockerfile_text: str) -> list[str]:
     """Return pip-audit requirement lines. Raises ValueError when the Dockerfile
-    no longer pins torch and torchvision (the audit would silently lose them)."""
+    no longer pins torch and setuptools (the audit would silently lose them)."""
     lines: list[str] = []
     names: dict[str, str] = {}
     for raw in constraints_text.splitlines():
@@ -131,7 +137,7 @@ def build_python_input(constraints_text: str, dockerfile_text: str) -> list[str]
         if prev and prev != version:
             raise ValueError(f"Dockerfile pins {m.group(1)} twice ({prev}, {version})")
         docker_pins[m.group(1)] = version
-    missing = {"torch", "torchvision"} - docker_pins.keys()
+    missing = _DOCKER_REQUIRED - docker_pins.keys()
     if missing:
         raise ValueError(
             "backend/Dockerfile no longer pins "
@@ -631,7 +637,9 @@ def cmd_python_input(args) -> int:
         print(f"ERROR: {e}", file=sys.stderr)
         return 1
     Path(args.out).write_text("\n".join(lines) + "\n", encoding="utf-8")
-    extra = [l for l in lines if l.split("==")[0] in ("torch", "torchvision")]
+    extra = [
+        l for l in lines if l.split("==")[0] in ("torch", "torchvision", "setuptools")
+    ]
     print(
         f"Wrote {len(lines)} pins to {args.out} (from the Dockerfile: {', '.join(extra)})"
     )

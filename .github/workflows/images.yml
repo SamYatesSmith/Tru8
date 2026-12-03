@@ -136,6 +136,14 @@ jobs:
           docker run --rm --entrypoint pip "$IMAGE" freeze > "$LOGS/pip-freeze.txt"
           wc -l "$LOGS/pip-freeze.txt"
 
+      - name: The lock is exactly what the image ships (B3)
+        # Any package in the image that the lock does not pin, or any lock pin
+        # the image does not carry, fails here: no orphaned pins, nothing
+        # unlocked riding in. torch and setuptools are pinned in the Dockerfile
+        # and checked by version.
+        run: |
+          python .github/scripts/lock_matches_image.py backend/constraints.txt "$LOGS/pip-freeze.txt"
+
       - name: Runtime environment (dummy secrets only)
         # ENVIRONMENT=production is the image default; set explicitly anyway.
         # config.py requires DATABASE_URL, SECRET_KEY and the three CLERK_*
@@ -157,11 +165,12 @@ jobs:
           EOF
           sed -i 's/^ *//' "$RUNNER_TEMP/api.env"
           echo "GIT_COMMIT_SHA=$GITHUB_SHA" >> "$RUNNER_TEMP/api.env"
-          # The model cache as a named volume, like Railway's: boot 1 downloads
-          # into it, boot 2 must find it cached.
+          # A named volume over /app/models, like the one Railway may still
+          # carry from before B3. The model is baked under /opt/tru8-models,
+          # so this volume must make no difference.
           docker volume create tru8-models
 
-      - name: Boot 1 — fresh database (create_all + stamp, model download)
+      - name: Boot 1 — fresh database (create_all + stamp)
         run: bash .github/scripts/image_boot.sh boot api1
 
       - name: Boot 1 — log assertions
@@ -169,30 +178,26 @@ jobs:
           bash .github/scripts/image_boot.sh assert-logs api1 \
             --must "Fresh database: base tables created." \
             --must "Alembic stamped to HEAD" \
-            --must "All models downloaded successfully!" \
             --must "[STARTUP] Embedding model loaded successfully"
 
-      - name: Boot 2 — same database (alembic upgrade path, cached models)
+      - name: Boot 2 — same database (alembic upgrade path)
         run: |
           docker stop -t 30 api1
           docker logs api1 > "$LOGS/api1.log" 2>&1
           bash .github/scripts/image_boot.sh boot api2
 
       - name: Boot 2 — log assertions
-        # NOT asserted: "Models already cached on volume". It never prints:
-        # download_models.models_cached() looks under $HF_HOME/hub, but
-        # sentence-transformers 2.3.1 caches under $SENTENCE_TRANSFORMERS_HOME,
-        # so every boot re-runs the download (found 2026-12-02, run
-        # 46953164739; reported, not fixed here). The next step shows where
-        # the models actually land.
+        # Before B3 every boot re-downloaded the models (issues log #27); the
+        # model is now baked into the image and the image runs offline.
         run: |
           bash .github/scripts/image_boot.sh assert-logs api2 \
             --must "Existing database: tables already present." \
             --must "[STARTUP] Embedding model loaded successfully" \
             --must-not "Alembic stamped to HEAD"
 
-      - name: Model cache layout (informational)
-        run: docker exec api2 find /app/models -maxdepth 2 -name 'models--*'
+      - name: Baked model layout (informational)
+        run: |
+          docker exec api2 sh -c 'du -sh /opt/tru8-models/*; find /opt/tru8-models -maxdepth 3 -name "models--*"; echo "HF_HUB_OFFLINE=$HF_HUB_OFFLINE"'
 
       - name: Container memory after boot (informational, B3 before/after)
         run: |
@@ -208,6 +213,13 @@ jobs:
 
       - name: Image smoke (inference, PDF parse/render, image codecs, brotli)
         run: docker exec api2 python -m scripts.image_smoke
+
+      - name: The embedding model loads with no network at all (B3)
+        # A fresh container on `--network none`, as the app user: the baked
+        # model must load and embed with nothing to download.
+        run: |
+          docker run --rm --network none --env-file "$RUNNER_TEMP/api.env" \
+            --entrypoint python "$IMAGE" -m scripts.image_smoke embedding
 
       - name: Request guard on the real server (B1b — uvicorn + httptools)
         # The unit tests drive the app in-process; only a real server shows how

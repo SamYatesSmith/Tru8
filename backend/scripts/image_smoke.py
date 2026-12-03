@@ -34,8 +34,9 @@ libraries:
   brotli      an httpx Response with `content-encoding: br` decodes (httpx
               silently skips br when no brotli package is importable).
 
-No network is used except the one-off model download (retried once, so a
-Hugging Face hiccup does not block a deploy).
+No network is used: the model is baked into the image at build time and the
+image runs with HF_HUB_OFFLINE=1 (B3); CI also runs `embedding` with
+`--network none` to prove it.
 """
 
 from __future__ import annotations
@@ -79,17 +80,12 @@ def check(name):
 # ── embedding ────────────────────────────────────────────────────────────────
 
 
-def _load_model(model_name: str):
+def _load_model(model_name: str, revision: str):
+    """Exactly as EmbeddingService loads it. In the image this runs with
+    HF_HUB_OFFLINE=1, so it must come from the baked cache (B3)."""
     from sentence_transformers import SentenceTransformer
 
-    for attempt in (1, 2):
-        try:
-            return SentenceTransformer(model_name)
-        except Exception as exc:  # noqa: BLE001
-            if attempt == 2:
-                raise
-            print(f"  model load failed ({exc}); retrying once in 10s", flush=True)
-            time.sleep(10)
+    return SentenceTransformer(model_name, revision=revision)
 
 
 def _encode(model, texts):
@@ -104,7 +100,7 @@ def embedding():
     from app.services.embeddings import EmbeddingService
 
     service = EmbeddingService()
-    model = _load_model(service.model_name)
+    model = _load_model(service.model_name, service.model_revision)
     texts = [
         "The cat sat on the mat.",
         "A cat was sitting on the rug.",
@@ -119,7 +115,8 @@ def embedding():
     unrelated = float(vecs[0] @ vecs[2])
     assert para > 0.5, f"paraphrase cosine {para:.3f} <= 0.5"
     assert para - unrelated > 0.2, f"paraphrase {para:.3f} vs unrelated {unrelated:.3f}"
-    return f"model={service.model_name} norms~1 paraphrase={para:.3f} unrelated={unrelated:.3f}"
+    offline = os.environ.get("HF_HUB_OFFLINE", "0")
+    return f"model={service.model_name}@{service.model_revision[:8]} offline={offline} norms~1 paraphrase={para:.3f} unrelated={unrelated:.3f}"
 
 
 # ── pdf_parse ────────────────────────────────────────────────────────────────

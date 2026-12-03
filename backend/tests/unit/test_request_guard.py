@@ -401,7 +401,7 @@ async def test_non_http_scopes_pass_through():
 
 def test_guard_sits_inside_app_level_cors_and_outside_slowapi():
     """T15. `user_middleware` is outermost-first. Only relative order is
-    asserted: OpenTelemetry and Sentry add layers not listed here (D8)."""
+    asserted: Sentry adds layers not listed here (D8; OpenTelemetry left in B3)."""
     order = [m.cls for m in main.app.user_middleware]
     assert order.index(CORSMiddleware) < order.index(RequestGuardMiddleware), (
         "The guard must be added BEFORE the app-level CORSMiddleware so CORS wraps "

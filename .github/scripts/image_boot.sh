@@ -12,7 +12,10 @@
 #       forbidden; each is a literal the code prints (verified 2026-12-02):
 #         "Migration failed"                      entrypoint.sh (production abort)
 #         "Base table setup failed"               entrypoint.sh (swallowed: || echo)
-#         "Error downloading models"              scripts/download_models.py (exits 0!)
+#         "No sentence-transformers model found"  sentence_transformers 2.3.1 (B3: the
+#                                                 baked model is missing or unreadable;
+#                                                 it then builds a plain mean-pooling
+#                                                 model with no Normalize, silently)
 #         "Embedding model warmup failed"         main.py warmup_ml_models (swallowed)
 #         "Failed to initialize embedding service" app/services/embeddings.py
 #         "Embedding generation failed"           app/services/embeddings.py (returns zeros)
@@ -26,7 +29,7 @@ mkdir -p "$LOGS"
 FORBIDDEN=(
   "Migration failed"
   "Base table setup failed"
-  "Error downloading models"
+  "No sentence-transformers model found"
   "Embedding model warmup failed"
   "Failed to initialize embedding service"
   "Embedding generation failed"

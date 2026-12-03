@@ -7,6 +7,7 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 import redis.asyncio as redis
 from app.core.config import settings
+from app.core.ml_models import EMBEDDING_MODEL, EMBEDDING_MODEL_REVISION
 
 # Note: sentence_transformers import moved inside functions to prevent
 # heavy ML libraries from loading at startup. They will only load when embedding service is actually used.
@@ -25,12 +26,14 @@ logger = logging.getLogger(__name__)
 EMBEDDING_TORCH_THREADS = 4
 _ENCODE_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="embed")
 
+
 class EmbeddingService:
     """Sentence embedding service using Sentence-Transformers"""
     
     def __init__(self):
         self.model = None
-        self.model_name = "all-MiniLM-L6-v2"  # Fast, lightweight model for MVP
+        self.model_name = EMBEDDING_MODEL  # Fast, lightweight model for MVP
+        self.model_revision = EMBEDDING_MODEL_REVISION
         # Alternative: "multi-qa-MiniLM-L6-cos-v1" for Q&A tasks
         self.dimension = 384  # Embedding dimension for the model
         self.redis_client = None
@@ -52,7 +55,9 @@ class EmbeddingService:
                             import torch
                             from sentence_transformers import SentenceTransformer
                             torch.set_num_threads(EMBEDDING_TORCH_THREADS)
-                            return SentenceTransformer(self.model_name)
+                            return SentenceTransformer(
+                                self.model_name, revision=self.model_revision
+                            )
                         
                         self.model = await loop.run_in_executor(_ENCODE_EXECUTOR, load_model)
                         logger.info("Embedding model loaded successfully")

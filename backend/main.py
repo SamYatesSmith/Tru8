@@ -23,7 +23,6 @@ from app.core.rate_limit import limiter
 
 from app.core.exceptions import register_exception_handlers
 from app.core.correlation import CorrelationIdMiddleware
-from app.core.tracing import setup_tracing
 from app.api.v1 import (
     checks,
     comparisons,
@@ -275,9 +274,6 @@ async def custom_redoc():
 
 # Register global exception handlers for consistent error responses
 register_exception_handlers(app)
-
-# Setup OpenTelemetry tracing (instruments FastAPI, HTTPX, SQLAlchemy)
-setup_tracing(app)
 
 # Rate limiting setup
 app.state.limiter = limiter

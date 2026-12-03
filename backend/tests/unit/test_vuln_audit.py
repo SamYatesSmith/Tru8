@@ -75,11 +75,13 @@ def test_python_input_adds_dockerfile_torch_pins_and_strips(va):
         "    torch==2.5.1+cpu \\\n"
         "    torchvision==0.20.1+cpu \\\n"
         "    --index-url https://download.pytorch.org/whl/cpu\n"
+        "RUN pip install --no-cache-dir setuptools==84.2.1\n"
     )
     lines = va.build_python_input(constraints, dockerfile)
     assert lines == [
         "aiofiles==23.2.1",
         "foo==1.0",
+        "setuptools==84.2.1",
         "torch==2.5.1",
         "torchvision==0.20.1",
     ]
@@ -100,17 +102,35 @@ def test_npm_advisory_without_severity_counts_as_high(va):
 
 
 def test_python_input_fails_when_dockerfile_loses_torch(va):
-    with pytest.raises(ValueError, match="torchvision"):
+    with pytest.raises(ValueError, match="torch"):
+        va.build_python_input("a==1\n", "RUN pip install setuptools==84.2.1\n")
+
+
+def test_python_input_fails_when_dockerfile_loses_setuptools(va):
+    """B3: setuptools ships outside the lock (a torch runtime need) and once
+    carried a HIGH, so the audit must keep seeing its pin."""
+    with pytest.raises(ValueError, match="setuptools"):
         va.build_python_input("a==1\n", "RUN pip install torch==2.5.1+cpu\n")
 
 
+def test_python_input_torchvision_is_optional(va):
+    """B3 removed torchvision; a Dockerfile without it is valid."""
+    df = "RUN pip install torch==2.5.1+cpu\nRUN pip install setuptools==84.2.1\n"
+    assert va.build_python_input("a==1\n", df) == [
+        "a==1",
+        "setuptools==84.2.1",
+        "torch==2.5.1",
+    ]
+
+
 def test_python_input_conflicting_pin_fails(va):
-    df = "torch==2.5.1+cpu torchvision==0.20.1+cpu"
+    df = "torch==2.5.1+cpu torchvision==0.20.1+cpu setuptools==84.2.1"
     with pytest.raises(ValueError, match="constraints.txt pins torch==2.6.0"):
         va.build_python_input("torch==2.6.0\n", df)
     # the same pin in both places is fine and not duplicated
     assert va.build_python_input("torch==2.5.1\n", df) == [
         "torch==2.5.1",
+        "setuptools==84.2.1",
         "torchvision==0.20.1",
     ]
 
@@ -121,7 +141,8 @@ def test_python_input_reads_the_real_dockerfile(va):
         (REPO / "backend" / "Dockerfile").read_text(encoding="utf-8"),
     )
     names = [l.split("==")[0] for l in lines]
-    assert "torch" in names and "torchvision" in names
+    assert "torch" in names and "setuptools" in names
+    assert "torchvision" not in names  # B3 removed it
     assert all("==" in l and "@" not in l and "+" not in l for l in lines)
 
 

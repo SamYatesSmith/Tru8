@@ -57,8 +57,8 @@ python -m alembic upgrade head || {
     fi
 }
 
-echo "Checking ML model cache..."
-python scripts/download_models.py
+# The embedding model is baked into the image at build time (B3); nothing to
+# download at boot.
 
 echo "Starting application on port ${PORT:-8000}..."
 exec uvicorn main:app --host 0.0.0.0 --port "${PORT:-8000}" --workers 1

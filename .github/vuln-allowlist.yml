@@ -22,18 +22,13 @@
 # the Dockerfile's torch pins (167 advisories / 15 packages) and
 # `npm audit --omit=dev` on the root lock (82 advisories / 27 package
 # versions). Packages with only MODERATE/LOW advisories need no entry (they
-# are reported, never fail): opentelemetry-api, dompurify,
+# are reported, never fail): dompurify,
 # satori, terser, fflate, glob, minimatch, @opentelemetry/*, @babel/core,
-# baseline-browser-mapping. (B2, 2026-12-03: pypdf2 left the lock; bleach 6.4.0 has no advisory.)
+# baseline-browser-mapping. (B2, 2026-12-03: pypdf2 left the lock; bleach 6.4.0
+# has no advisory. B3, 2026-12-03: opentelemetry-* and protobuf left the lock.)
 
 packages:
   # ---- Python (backend/constraints.txt + backend/Dockerfile) --------------
-  - ecosystem: pypi
-    name: protobuf
-    version: 4.25.9
-    reason: Leaves the lock with onnxruntime + OpenTelemetry removal (GHSA-7gcm)
-    phase: B3
-    review_by: 2026-12-11
   - ecosystem: pypi
     name: mcp
     version: 1.12.4
