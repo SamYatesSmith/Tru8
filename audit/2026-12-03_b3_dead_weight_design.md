@@ -105,3 +105,8 @@ Verdict: approve with changes. Confirmed: the closure, the offline load path und
 - **Mutation:** the guard, run against `main`'s requirements with `main`'s tracing.py counted, flags spaCy, the model, onnxruntime, tldextract and two OTel packages, and the `mcp[cli]` / `uvicorn[standard]` extras. The verifier's own harness confirmed each removed package, a namespace sibling and an unjustified extra are caught.
 - **Independent verifier: PASS WITH NITS.** Fixed in the follow-up commit: lock check now fails closed on an editable (`-e`) freeze line and on a Dockerfile pinning torch/setuptools twice (+2 tests); download script docstring; C12 sentence on python-dotenv/PyYAML. Noted, no action: `uvicorn --reload` locally falls back to polling without watchfiles.
 - Local suite: 4,975 pass; the 30 failures/errors are all Postgres/Redis connection refused (Docker down), as the 2026-12-02 baseline.
+
+## 10. Live (2026-12-03, `6c240d0`)
+- Before the push, read-only: Railway API service has 61 variables, none of HF_*/TRANSFORMERS*/SENTENCE*/TORCH*/OTEL/OTLP (names only read). `/app/models` was on the container overlay, not a volume (176 MB of re-downloaded models).
+- Deployed ~160 s after the push. Health `6c240d0`. In the live container: `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`, `SENTENCE_TRANSFORMERS_HOME=/opt/tru8-models/st` (88 MB), no `/app/models`; `image_smoke embedding pdf_parse images html` 4/4 (embedding `@1110a243 offline=1`). Boot log: "[STARTUP] Embedding model loaded successfully", no download, no error.
+- Memory (one sample each; the "before" process had been up longer): container `memory.current` 448.7 → 407.9 MiB; uvicorn RSS 547.3 → 520.4 MiB (~10 min after boot).

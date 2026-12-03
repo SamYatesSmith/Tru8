@@ -88,6 +88,7 @@ The analysis found that the existing gates would miss most of the regressions th
 - Verify: image upload → OCR path end to end; a PDF-bearing check in prod logs shows parsed metadata.
 
 ### B3 — Remove dead weight (shrinks attack surface and image). ~½ session
+- **STATUS: LIVE 2026-12-03 on `6c240d0`** (scope widened by the founder; [design rev 2 + build record](2026-12-03_b3_dead_weight_design.md)). Prod checks pass; see OPEN_WORK.
 - **Added 2026-12-02 by P0.5 trivy:** the image also carries pip tooling outside the lock (`setuptools 78.1.0`, `wheel 0.45.1`, `jaraco.context`) with fixable HIGHs: upgrade or remove them in the Dockerfile in the same PR.
 - Remove **OpenTelemetry** (all 6 lines + `tracing.py` setup): `get_tracer` never called; no exporter configured (V; confirm `OTLP_ENDPOINT` absent on Railway when logged in).
 - Remove **onnxruntime** (never imported, V) → protobuf, grpcio, googleapis-common-protos leave the lock (V), clearing GHSA-7gcm.
