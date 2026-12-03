@@ -126,8 +126,8 @@ jobs:
       - name: Image size
         # B3 records before/after (audit/2026-12-03_b3_dead_weight_design.md §4).
         run: |
-          docker image inspect -f '{{.Size}}' "$IMAGE" | awk '{printf "IMAGE SIZE: %d bytes (%.0f MB)
-", $1, $1/1048576}'
+          size=$(docker image inspect -f '{{.Size}}' "$IMAGE")
+          echo "IMAGE SIZE: $size bytes ($((size / 1048576)) MB)"
 
       - name: pip freeze of the image
         # Feeds P0.5's audit of what actually ships (torch included).
@@ -193,6 +193,10 @@ jobs:
 
       - name: Model cache layout (informational)
         run: docker exec api2 find /app/models -maxdepth 2 -name 'models--*'
+
+      - name: Container memory after boot (informational, B3 before/after)
+        run: |
+          docker stats --no-stream --format 'MEMORY api2: {{.MemUsage}}' api2
 
       - name: Database is at the Alembic head
         run: |
