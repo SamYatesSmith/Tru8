@@ -106,6 +106,14 @@ Health. `POST /api/v1/checks/upload` with no auth → 401 + CORS header for `htt
 - Starlette form-limit advisories: B4.
 - `/mcp` gets 2 MiB now; mcp 1.30's own 4 MB cap arrives at B4.
 - Rate limiting still runs inside the route (slowapi decorator).
+- Build verifier finding 3 (accepted): when a signed-in, chunked upload passes 7 MiB mid-parse, Starlette's `MultiPartParser` leaves its temp file (≤ 7 MiB) to garbage collection, because it closes files only on `MultiPartException`. Bounded and signed-in only. Revisit at B4 (Starlette 1.x).
+
+## 8. Build record (2026-12-03)
+- `01f3f5f`: guard, auth-first route, Sentry `never`, tests (41), CI real-server step. Mutation runs: removing the Sentry option, registering the guard outside CORS, and reverting the route to `File(...)` each turn their tests red.
+- Independent build verifier: **pass with fixes**. Linux Images run 47085103576 passed the real-server step (401, 401, 413, 413 + `connection: close`, 413, 200, 4 refusal log lines). Fixes applied in the follow-up commit:
+  1. A client aborting mid-upload raised an unhandled `ClientDisconnect` (an ERROR log, a likely Sentry event). The route now returns the quiet 400 FastAPI used to give, and a test covers it (mutation-checked).
+  2. The CI step's `cat` lines could fail on a missing body file (curl exits 56 after the server's early close), so they now tolerate it, and the chunked check retries once on `000`.
+  3. Accepted; see §6.
 
 ## 7. Rollback
 One commit, no migration. `git revert` or Railway "redeploy previous". The limits can be raised by env without a deploy of new code.

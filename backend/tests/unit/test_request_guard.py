@@ -509,6 +509,47 @@ async def test_two_files_is_400_in_the_envelope(upload_env, tmp_path):
     assert _nothing_stored(upload_env, tmp_path)
 
 
+async def test_client_abort_mid_upload_is_a_quiet_400_not_a_500(upload_env, tmp_path):
+    """Verifier finding 1: before B1b FastAPI wrapped a body-read failure in a
+    400; with the route parsing the form itself, a disconnect must still not
+    surface as an unhandled exception."""
+    _signed_in()
+    data, ctype = _multipart([("file", "a.png", "image/png", _png() + b"\0" * 50_000)])
+    messages = [
+        {"type": "http.request", "body": data[: len(data) // 2], "more_body": True},
+        {"type": "http.disconnect"},
+    ]
+    sent = []
+
+    async def receive():
+        return messages.pop(0) if messages else {"type": "http.disconnect"}
+
+    async def send(message):
+        sent.append(message)
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": UPLOAD,
+        "raw_path": UPLOAD.encode(),
+        "root_path": "",
+        "query_string": b"",
+        "headers": [
+            (b"content-type", ctype.encode()),
+            (b"authorization", b"Bearer x"),
+        ],
+        "client": ("127.0.0.1", 1),
+        "server": ("test", 80),
+    }
+    await main.app(scope, receive, send)
+    start = next(m for m in sent if m["type"] == "http.response.start")
+    assert start["status"] == 400
+    assert _nothing_stored(upload_env, tmp_path)
+
+
 @pytest.mark.parametrize("chunked", [False, True])
 async def test_json_route_over_default_cap_is_413_not_400(chunked):
     """T8: FastAPI turns a body-read error into 400; the guard's 413 wins."""

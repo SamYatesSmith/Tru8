@@ -361,6 +361,14 @@ async def upload_file(
         # Starlette raises its own base class for a malformed or over-limit
         # form; the app's envelope handler is registered for FastAPI's.
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    except Exception as exc:
+        # A client that aborts mid-upload (ClientDisconnect) or any other read
+        # failure: the quiet 400 FastAPI gave while it parsed the form itself,
+        # not an unhandled 500. An over-cap body also lands here; the request
+        # guard discards this reply and sends its 413 (it decides by its flag).
+        raise HTTPException(
+            status_code=400, detail="There was an error parsing the body"
+        ) from exc
     try:
         return await _store_upload(form, current_user)
     finally:
@@ -429,7 +437,9 @@ async def _store_upload(form, current_user: dict) -> dict:
 
     except Exception as e:
         logger.error(f"File upload error: {e}")
-        raise HTTPException(status_code=500, detail="Failed to save uploaded file") from e
+        raise HTTPException(
+            status_code=500, detail="Failed to save uploaded file"
+        ) from e
 
 
 @router.post(
@@ -1735,7 +1745,9 @@ async def create_sse_token(
         await redis_client.aclose()
     except Exception as e:
         logger.error(f"Failed to store SSE token in Redis: {e}")
-        raise HTTPException(status_code=500, detail="Failed to generate stream token") from e
+        raise HTTPException(
+            status_code=500, detail="Failed to generate stream token"
+        ) from e
 
     return {"token": stream_token, "expiresIn": 300}
 
@@ -2099,7 +2111,9 @@ async def _build_check_pdf_bytes(check: Check, session: AsyncSession) -> bytes:
         )
     except Exception as e:
         logger.error(f"Template rendering failed: {e}")
-        raise HTTPException(status_code=500, detail="Failed to generate PDF template") from e
+        raise HTTPException(
+            status_code=500, detail="Failed to generate PDF template"
+        ) from e
 
     # Generate PDF with WeasyPrint (lazy import — GTK3 DLLs only needed at PDF time)
     try:

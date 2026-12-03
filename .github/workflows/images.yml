@@ -217,7 +217,7 @@ jobs:
 
           code=$(curl -s -D h1 -o b1 -w '%{http_code}' --max-time 30 -H "Origin: $origin" \
             -F "file=@small.png;type=image/png" "$up" || true)
-          echo "no bearer: $code"; cat b1; echo
+          echo "no bearer: $code"; cat b1 2>/dev/null || true; echo
           [ "$code" = 401 ] || fail "upload without a bearer: expected 401, got $code"
           grep -qi "^access-control-allow-origin: $origin" h1 || fail "401 lacks CORS headers"
 
@@ -228,14 +228,19 @@ jobs:
 
           code=$(curl -s -D h3 -o b3 -w '%{http_code}' --max-time 60 -H 'Expect:' -H "Origin: $origin" \
             -H 'Authorization: Bearer x' -F "file=@big.bin;type=image/png" "$up" || true)
-          echo "8 MiB upload with length: $code"; cat b3; echo
+          echo "8 MiB upload with length: $code"; cat b3 2>/dev/null || true; echo
           [ "$code" = 413 ] || fail "8 MiB upload: expected 413, got $code"
           grep -qi "^access-control-allow-origin: $origin" h3 || fail "413 lacks CORS headers"
 
-          code=$(curl -s -D h4 -o b4 -w '%{http_code}' --max-time 60 -H 'Expect:' \
-            -H 'Transfer-Encoding: chunked' -H 'Content-Type: application/json' \
-            --data-binary @big.bin "$base/api/v1/checks/stream" || true)
-          echo "8 MiB chunked JSON: $code"; cat b4; echo
+          # The server closes while curl is still sending (Connection: close), so
+          # curl can exit 56 and, rarely, lose the status line: one retry on 000.
+          for attempt in 1 2; do
+            code=$(curl -s -D h4 -o b4 -w '%{http_code}' --max-time 60 -H 'Expect:' \
+              -H 'Transfer-Encoding: chunked' -H 'Content-Type: application/json' \
+              --data-binary @big.bin "$base/api/v1/checks/stream" || true)
+            if [ "$code" != 000 ]; then break; fi
+          done
+          echo "8 MiB chunked JSON: $code"; cat b4 2>/dev/null || true; echo
           [ "$code" = 413 ] || fail "chunked 8 MiB body: expected 413, got $code"
           grep -qi '^connection: close' h4 || fail "streamed-overflow 413 lacks Connection: close"
 
