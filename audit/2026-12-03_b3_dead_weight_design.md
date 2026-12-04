@@ -77,7 +77,7 @@ One commit, no migration, no data: `git revert` / Railway "redeploy previous". T
 
 ## 7. Not in B3
 - scikit-learn stays (required by sentence-transformers 2.3.1); B8 decides the ML stack.
-- bleach → nh3 (#40) after B3.
+- bleach → nh3 (#40) after B3. (2026-12-04: nh3 measured unfit; replaced by BeautifulSoup instead, see [the bleach design](2026-12-04_bleach_replacement_design.md).)
 - The web app's npm packages get the same unused-package sweep after B3 (founder asked).
 
 ## 8. Review (independent, rev 1 → rev 2)

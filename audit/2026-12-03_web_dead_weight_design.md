@@ -61,7 +61,7 @@ Web health (`GET /` 200), `/_next/image` 404, `/api/og/default` PNG, a signed-ou
 One commit, no data: `git revert`.
 
 ## 7. Not in this step
-W2's other bumps (Sentry, postcss, Node 22, `npm audit fix`), bleach → nh3 (#40).
+W2's other bumps (Sentry, postcss, Node 22, `npm audit fix`), bleach → nh3 (#40). (2026-12-04: nh3 measured unfit; replaced by BeautifulSoup instead, see [the bleach design](2026-12-04_bleach_replacement_design.md).)
 
 ## 8. Review (independent, rev 1 → rev 2)
 Verdict: approve with changes. Confirmed: sharp unused at build and runtime (Next's `require(NEXT_SHARP_PATH||"sharp")` is in a try/catch, `image-optimizer.js:155-165`; the standalone "sharp is required" error is only inside `optimizeImage`, behind `unoptimized`; no opengraph-image/icon files or static image imports, so no build-time blur); the 5 "extraneous" lock entries are genuine optional wasm fallbacks; CI runs the guard.

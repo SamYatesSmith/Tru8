@@ -75,7 +75,7 @@ Health on the new commit. Read-only, via `railway ssh` into the live container (
 One commit, no migration, no data change: `git revert` or Railway "redeploy previous".
 
 ## 6. Not fixed here (new issues)
-- **bleach is end-of-life** (not an XSS boundary here: the web renders no backend HTML — its only `dangerouslySetInnerHTML` is JSON-LD — and the PDF template is autoescaped, `checks.py:82`, only `font_face_css|safe`). 6.4.0 is the last release; no future security fixes. Replacement candidate: `nh3` (Rust ammonia bindings, maintained). Its tag handling differs (`strip` is its only mode; `tags` must be a set), so it is a behaviour change with its own pins → its own small step after B3. Issues log row.
+- **bleach is end-of-life** (not an XSS boundary here: the web renders no backend HTML — its only `dangerouslySetInnerHTML` is JSON-LD — and the PDF template is autoescaped, `checks.py:82`, only `font_face_css|safe`). 6.4.0 is the last release; no future security fixes. Replacement candidate: `nh3` (Rust ammonia bindings, maintained). Its tag handling differs (`strip` is its only mode; `tags` must be a set), so it is a behaviour change with its own pins → its own small step after B3. Issues log row. (2026-12-04: nh3 measured unfit; replaced by BeautifulSoup instead, see [the bleach design](2026-12-04_bleach_replacement_design.md).)
 - **MPO mislabel** (C6) is fixed in this step; logged as found.
 - pdfplumber/pdfminer.six are the heavy parser (C2) and have no open HIGH advisories; not touched.
 

@@ -89,3 +89,23 @@ def test_self_closing_br_keeps_the_text_after_it():
     """html.parser makes `<br/>` a container of what follows it; replacing the
     tag dropped that text. lxml (readability) serialises breaks as `<br/>`."""
     assert _norm(html_to_text("<p>a<br/>b<br/>c</p><p>d<br>e</p>")) == "a b c d e"
+
+
+def test_linear_on_many_siblings_and_deep_nesting():
+    """Verifier finding: a tree-mutating first version was O(N^2) in sibling
+    count (4,000 paragraphs 1.9 s; a 2.3 MB page never finished) and runs on
+    the event loop. 20,000 siblings would take ~45 s quadratically."""
+    import time
+
+    flat = "<div>" + "<p>para graph</p>" * 20_000 + "<br/>x" * 5_000 + "</div>"
+    t = time.perf_counter()
+    out = html_to_text(flat)
+    assert time.perf_counter() - t < 5
+    assert out.split().count("para") == 20_000 and out.split().count("x") == 5_000
+
+    deep = "<div>" * 3_000 + "deep" + "</div>" * 3_000
+    assert _norm(html_to_text(deep)) == "deep"
+
+
+def test_doctype_and_processing_instructions_are_not_text():
+    assert _norm(html_to_text("<!DOCTYPE html><?xml x?><p>body</p>")) == "body"
