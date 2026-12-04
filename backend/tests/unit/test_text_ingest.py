@@ -93,7 +93,7 @@ def test_evidence_fallback_gives_decoded_text():
 
 
 def test_evidence_fallback_noscript_banner_is_not_evidence():
-    """bleach stored this banner as the item's content (TRU-A3E8 TikTok page)."""
+    """bleach stored this banner as the item's content (TRU-C1A0-0001 policymogul page)."""
     body = (
         '<body id="readabilityBody">\n    <noscript>You need to enable JavaScript to run '
         "this app. You need to enable JavaScript to run this app.</noscript>\n\n"

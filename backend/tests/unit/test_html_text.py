@@ -22,7 +22,7 @@ def test_script_style_noscript_template_contents_are_not_text():
 
 
 def test_a_noscript_only_page_gives_no_text():
-    """bleach stored this banner as evidence content (TRU-A3E8 TikTok page)."""
+    """bleach stored this banner as evidence content (TRU-C1A0-0001 policymogul page)."""
     html = (
         '<body id="readabilityBody">\n    <noscript>You need to enable '
         'JavaScript to run this app.</noscript>\n\n    <p id="root"></p>\n  </body>\n'
