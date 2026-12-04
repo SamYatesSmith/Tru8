@@ -76,3 +76,6 @@ Old vs new identical on 43 adversarial inputs (only the intended `img` change) a
 Control arm totals: 135 ok / 15 warn / 16 fail / 2 unexercised (the S7 baseline exactly). Branch quiet run: 117 / 13 / 17 / 2 — the difference is C1A0-0004's 19 observations going unread behind its drift fail. A3E8 and C1A0-0001 do not drift (the banner was under the evidence minimum). A probe over EVERY recorded GET-200 body (not only `text/html`) finds evidence text differs on exactly 2 pages (SEC 82CF, policymogul 0001).
 
 With Docker up: integration + performance 83 pass; 1 fail, `test_cache_monitoring::test_cache_miss_increments_counter`, which reads a real Redis key an earlier test in the same file caches (passes on a fresh Redis, fails on the second run; cache code and test untouched by this branch) — issues log #48.
+
+## 13. Live (2026-12-04, `main` = `a7dddfa`)
+Founder approved the deploy with #47 next and one re-record of C1A0-0004 after it. Before: Railway variable NAMES checked — no `RETRIEVAL_CACHE_VERSION` override (61 names). After: health `healthy`/`production` on `a7dddfa` (~140 s); in the live container (`railway ssh`, read-only) `image_smoke html pdf_parse` 2/2, `import bleach` → ModuleNotFoundError, `html_to_text("<p>AT&amp;T 3.<b>5</b>%<script>x</script></p><p>next</p>")` → `AT&T 3.5% next`, `RETRIEVAL_CACHE_VERSION` = `2026-12-04`.
