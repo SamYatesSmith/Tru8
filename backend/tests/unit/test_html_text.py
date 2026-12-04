@@ -103,9 +103,15 @@ def test_linear_on_many_siblings_and_deep_nesting():
     assert time.perf_counter() - t < 5
     assert out.split().count("para") == 20_000 and out.split().count("x") == 5_000
 
-    deep = "<div>" * 3_000 + "deep" + "</div>" * 3_000
+    deep = "<div>" * 20_000 + "deep" + "</div>" * 20_000
     assert _norm(html_to_text(deep)) == "deep"
 
 
 def test_doctype_and_processing_instructions_are_not_text():
     assert _norm(html_to_text("<!DOCTYPE html><?xml x?><p>body</p>")) == "body"
+
+
+def test_ruby_annotation_does_not_split_the_word():
+    """Verifier nit: ruby was a boundary, so a CJK word split around it. The
+    reading (rt/rp) is not text, as with get_text()."""
+    assert _norm(html_to_text("<p><ruby>漢<rp>(</rp><rt>kan</rt><rp>)</rp></ruby>字</p>")) == "漢字"

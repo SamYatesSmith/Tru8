@@ -59,3 +59,6 @@ One commit; `git revert`. No data or migration. Stored evidence/claims keep what
 2. 33 adversarial text cases: no failures. Nit taken: `img` is inline (bleach parity, `foo<img>bar` stays `foobar`). Not taken: ruby/rt (rare; words are never lost, only spaced).
 3–5. Callers complete, no `bleach` import left, lock: only `bleach` leaves; 52 tests + image smoke pass.
 6–7. Doc nits fixed (counts, line refs, nh3 pointers in the B2/B3/web designs). **`RETRIEVAL_CACHE_VERSION` reads an env var of the same name: a Railway override would cancel the bump** — checked (names only) before deploy.
+
+## 11. Re-verification of `b40aa6c` (2026-12-04): PASS WITH NITS — taken
+Old vs new identical on 43 adversarial inputs (only the intended `img` change) and on all 180 bench HTML bodies through readability (0 differences; 8.22 s → 4.66 s total). Linear: walk time ≈ parse time (100k paragraphs 1.70 s vs 1.63 s parse); no RecursionError at 20,000 levels. String types match `get_text()` exactly. Nits taken: `ruby rb rp rt rtc` inline (a CJK word no longer splits around a ruby annotation; reading text still not yielded), new test; nesting test raised to 20,000 levels.

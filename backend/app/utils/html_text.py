@@ -32,11 +32,13 @@ _NOT_TEXT = frozenset(("script", "style", "noscript", "template"))
 # `inter<em>national</em>`, `3.<b>5</b>%` and `H<sub>2</sub>O` stay one word.
 # Every other element (p, div, li, td, h1-h6, title, unknown tags …) is a
 # boundary and gets a space on each side, so adjacent blocks never glue.
-# `img` is inline for parity with bleach (`foo<img>bar` stayed `foobar`).
+# `img` is inline for parity with bleach (`foo<img>bar` stayed `foobar`);
+# ruby markup is inline so `<ruby>漢<rt>kan</rt></ruby>字` stays one word
+# (the reading text itself is a RubyTextString, never yielded).
 _INLINE = frozenset(
     """a abbr acronym b bdi bdo big cite code data del dfn em font i img ins
-    kbd label mark nobr q s samp small span strike strong sub sup time tt u
-    var wbr""".split()
+    kbd label mark nobr q rb rp rt rtc ruby s samp small span strike strong
+    sub sup time tt u var wbr""".split()
 )
 
 # Exactly the string types `Tag.get_text()` yields by default: comments,
