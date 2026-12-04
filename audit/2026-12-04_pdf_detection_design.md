@@ -60,3 +60,6 @@ Dedent proven mechanical (difflib on the old block minus 4 spaces: only the `cli
 | C1A0-0004 | drift 20 / 39 (bleach) | drift 21 / 37 |
 
 **All three already drift on `main`, with near-identical counts, so the free bench cannot see this change** (93DD is timing-dependent: clean on an earlier `main` control, 16 misses now; B4A3 varies run to run on unchanged code, as CLAUDE.md records). The evidence for the fix is the per-page cassette probe (§6: three `pdf` snippets, 0 misses). Making these three claims measurable again needs the paid re-record (founder approved in principle; priced and asked before it runs).
+
+## 9. Live (2026-12-04, `main` = `58060ec`)
+Founder approved. Health `healthy`/`production` on `58060ec` (~80 s). In the live container (`railway ssh`, read-only, no network): an `application/octet-stream` PDF and an `application/pdf;charset=utf-8` response route as PDF; an HTML page titled `%PDF-1.7` stays HTML; `is_pdf_url` true for `.pdf?la=fr`, false suffix-less; `extract_from_bytes` on the image-smoke PDF cites page 2; `RETRIEVAL_CACHE_VERSION` = `2026-12-04b`; `image_smoke pdf_parse html` 2/2. Owed: the paid re-record of 93DD, B4A3, C1A0-0004 (asked separately).
