@@ -40,7 +40,6 @@ svix==1.30.0  # F-AUTH-02: Clerk webhook signature verification
 # Content Processing
 trafilatura==1.6.3
 readability-lxml==0.8.1
-bleach==6.4.0
 
 youtube-transcript-api==0.6.1
 Pillow==13.0.0  # B2 2026-12-03 (was 10.3.0); OCR opens with a formats= allowlist

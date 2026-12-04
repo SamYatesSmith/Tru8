@@ -26,6 +26,8 @@
 # unused packages that pulled them in (onnxruntime, spaCy + en_core_web_sm,
 # tldextract, OpenTelemetry, mcp[cli], uvicorn[standard]'s unused parts);
 # CI's images job now fails if this file and the image's pip freeze differ.
+# 2026-12-04: bleach removed (end-of-life; replaced by app/utils/html_text.py,
+# audit/2026-12-04_bleach_replacement_design.md).
 aiofiles==23.2.1
 alembic==1.13.1
 annotated-types==0.8.0
@@ -34,7 +36,6 @@ asyncpg==0.29.0
 attrs==26.1.0
 babel==2.18.0
 beautifulsoup4==4.12.3
-bleach==6.4.0
 boto3==1.34.0
 botocore==1.34.162
 brotli==1.2.1

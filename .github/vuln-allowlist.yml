@@ -26,7 +26,8 @@
 # satori, terser, fflate, glob, minimatch, @opentelemetry/*, @babel/core,
 # baseline-browser-mapping. (B2, 2026-12-03: pypdf2 left the lock; bleach 6.4.0
 # has no advisory. B3, 2026-12-03: opentelemetry-* and protobuf left the lock.
-# Web dead weight, 2026-12-03: sharp left the web app and the lock.)
+# Web dead weight, 2026-12-03: sharp left the web app and the lock.
+# 2026-12-04: bleach left the lock, replaced by app/utils/html_text.py.)
 
 packages:
   # ---- Python (backend/constraints.txt + backend/Dockerfile) --------------

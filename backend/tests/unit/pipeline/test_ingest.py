@@ -265,12 +265,12 @@ class TestUrlIngester:
         """
 
         # Act
-        sanitized = await url_ingester.sanitize_content(dangerous_content)
+        sanitized = await url_ingester.sanitize_content(dangerous_content, is_html=True)
 
         # Assert
         assert "<script>" not in sanitized, "Script tags should be removed"
-        # Note: bleach.clean with strip=True removes tags but preserves text content
-        # This is acceptable since the <script> tag itself is removed, preventing execution
+        # html_to_text (replaced bleach 2026-12-04, #40) drops script CONTENT too
+        assert "alert" not in sanitized
         assert "Safe content" in sanitized
         assert "More safe content" in sanitized
 
@@ -461,13 +461,13 @@ class TestUrlIngester:
         """
 
         # Act
-        cleaned = await url_ingester.sanitize_content(dangerous_html)
+        cleaned = await url_ingester.sanitize_content(dangerous_html, is_html=True)
 
         # Assert
         assert "<script>" not in cleaned, "Script tags should be removed"
-        assert "<iframe>" not in cleaned, "Iframe tags should be removed"
-        # Note: bleach.clean with strip=True removes tags but preserves text content
-        # The text content itself (malicious(), alert()) is harmless without the <script> tags
+        assert "<iframe" not in cleaned, "Iframe tags should be removed"
+        # html_to_text (replaced bleach 2026-12-04, #40) drops script CONTENT too
+        assert "malicious()" not in cleaned and "alert(" not in cleaned
         assert "Good content" in cleaned
         assert "More good content" in cleaned
 
@@ -625,14 +625,15 @@ class TestUrlIngesterIntegration:
         """
 
         # Act
-        result = await url_ingester.sanitize_content(html_with_formatting)
+        result = await url_ingester.sanitize_content(html_with_formatting, is_html=True)
 
         # Assert
-        assert "First paragraph" in result
-        assert "Second paragraph" in result
-        assert "List item 1" in result
-        # Tags should be preserved
-        assert "<p>" in result or "paragraph" in result
+        assert "First paragraph with bold text." in result
+        assert "Second paragraph with italic text." in result
+        assert "List item 1 List item 2" in result
+        # Plain text since 2026-12-04 (#40): the extraction prompt reads text,
+        # not markup.
+        assert "<" not in result
 
 
 # ==================== DOCUMENTATION ====================

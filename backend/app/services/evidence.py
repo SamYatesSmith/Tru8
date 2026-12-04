@@ -8,8 +8,8 @@ import httpx
 from app.core.url_safety import UnsafeUrlError, safe_async_client
 import trafilatura
 from readability import Document
-import bleach
 from bs4 import BeautifulSoup
+from app.utils.html_text import html_to_text
 from app.services.search import SearchResult, SearchService
 from app.utils.date_provenance import derive_date_basis
 from app.utils.browser_headers import browser_headers
@@ -646,8 +646,9 @@ class EvidenceExtractor:
             content = doc.summary()
 
             if content and len(content.strip()) > 100:
-                # Extract text from HTML
-                clean_content = bleach.clean(content, tags=[], strip=True)
+                # Readable text of readability's summary (was bleach, #40):
+                # entities decoded, script/style/noscript contents dropped.
+                clean_content = html_to_text(content)
                 return self._sanitize_content(clean_content)
 
             return None

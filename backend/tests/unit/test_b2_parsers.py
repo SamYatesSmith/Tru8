@@ -6,19 +6,17 @@ T3  a real image in a format the upload route does not accept is refused by
 T4  a multi-picture JPEG (MPO — what phone cameras write) still opens and is
     handed to the vision model as image/jpeg, not image/png.
 T5  the ingest allowlist covers every extension the upload route accepts.
-T6  bleach output on our two call shapes, pinned across the 6.1 -> 6.4 move,
-    including the bare-"<" inputs 6.2 changed.
+T6  (retired 2026-12-04: bleach was removed, issues log #40; its successor is
+    pinned in test_html_text.py and test_text_ingest.py.)
 """
 
-import asyncio
 import io
 
-import bleach
 import pytest
 from PIL import Image
 
 from app.api.v1.checks import ACCEPTED_UPLOAD_EXTENSIONS
-from app.pipeline.ingest import ACCEPTED_IMAGE_FORMATS, BaseIngester, ImageIngester
+from app.pipeline.ingest import ACCEPTED_IMAGE_FORMATS, ImageIngester
 
 OCR_TEXT = "The quick brown fox jumps over the lazy dog in 2026."
 
@@ -102,27 +100,3 @@ def test_ingest_allowlist_covers_every_accepted_upload_extension():
     assert needed <= set(ACCEPTED_IMAGE_FORMATS), needed - set(ACCEPTED_IMAGE_FORMATS)
     # and nothing broader than the route admits
     assert set(ACCEPTED_IMAGE_FORMATS) == needed
-
-
-# ── T6 ───────────────────────────────────────────────────────────────────────
-
-HTML_IN = (
-    "<p>Rates rose: a < b and x<y, 3 <4.</p><script>alert(1)</script>"
-    '<a href="javascript:alert(1)">link</a><img src=x onerror=alert(1)>'
-    '<div onclick="go()">Body &amp; <em>more</em></div><style>p{}</style> tail <'
-)
-
-
-def test_ingest_sanitiser_output_is_pinned():
-    out = asyncio.run(BaseIngester().sanitize_content(HTML_IN))
-    assert out == (
-        "<p>Rates rose: a &lt; b and xalert(1)link</p>"
-        "<div>Body &amp; <em>more</em></div>p{} tail &lt;"
-    ), bleach.__version__
-
-
-def test_evidence_text_strip_output_is_pinned():
-    out = bleach.clean(HTML_IN, tags=[], strip=True)
-    assert out == (
-        "Rates rose: a &lt; b and xalert(1)link\nBody &amp; morep{} tail &lt;"
-    ), bleach.__version__

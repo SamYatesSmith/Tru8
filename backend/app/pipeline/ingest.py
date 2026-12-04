@@ -8,9 +8,9 @@ import re
 import requests
 import trafilatura
 from readability import Document
-import bleach
 from youtube_transcript_api import YouTubeTranscriptApi
 from app.core.config import settings
+from app.utils.html_text import html_to_text
 from app.core.url_safety import UnsafeUrlError, safe_get
 
 # Note: PIL imports moved inside functions to prevent heavy ML libraries (numpy)
@@ -45,38 +45,22 @@ class BaseIngester:
     def __init__(self):
         self.timeout = settings.PIPELINE_TIMEOUT_SECONDS
 
-    async def sanitize_content(self, content: str) -> str:
-        """Sanitize HTML content and remove scripts"""
-        # Handle None or empty content
+    async def sanitize_content(self, content: str, *, is_html: bool) -> str:
+        """Normalise ingested content to plain text for claim extraction.
+
+        ``is_html`` is required, so every caller states what it passes:
+        True only for readability's summary HTML, which goes through
+        ``html_to_text`` (script/style contents dropped, entities decoded).
+        Plain text (trafilatura's text output, OCR, transcripts) is NOT parsed:
+        any HTML parser loses words that look like tags (``x<y``). It used to
+        go through bleach, which escaped ``&``/``<``/``>`` into the text the
+        model read (``AT&amp;T``) - issues log #40,
+        audit/2026-12-04_bleach_replacement_design.md.
+        """
         if not content:
             return ""
-
-        # Remove scripts and other dangerous content
-        allowed_tags = [
-            "p",
-            "div",
-            "span",
-            "h1",
-            "h2",
-            "h3",
-            "h4",
-            "h5",
-            "h6",
-            "strong",
-            "em",
-            "ul",
-            "ol",
-            "li",
-            "br",
-            "blockquote",
-        ]
-
-        clean_content = bleach.clean(content, tags=allowed_tags, strip=True)
-
-        # Remove excessive whitespace
-        clean_content = re.sub(r"\s+", " ", clean_content).strip()
-
-        return clean_content if clean_content else ""
+        text = html_to_text(content) if is_html else content
+        return re.sub(r"\s+", " ", text).strip()
 
 
 class UrlIngester(BaseIngester):
@@ -236,7 +220,7 @@ class UrlIngester(BaseIngester):
                 # Parse metadata (removed fast=True for compatibility)
                 metadata = trafilatura.extract_metadata(response.text)
 
-                content = await self.sanitize_content(extracted)
+                content = await self.sanitize_content(extracted, is_html=False)
 
                 # Check if content is actually usable
                 if not content or len(content.strip()) < 50:
@@ -274,7 +258,7 @@ class UrlIngester(BaseIngester):
                     "metadata": {"url": url},
                 }
 
-            content = await self.sanitize_content(summary)
+            content = await self.sanitize_content(summary, is_html=True)
 
             # Final check - ensure we got actual content
             if not content or len(content.strip()) < 50:
@@ -462,7 +446,7 @@ class ImageIngester(BaseIngester):
                 extraction_method = "openai_vision"
 
             # Clean up extracted text
-            content = await self.sanitize_content(extracted_text or "")
+            content = await self.sanitize_content(extracted_text or "", is_html=False)
 
             if len(content.strip()) < 10:
                 return {
@@ -702,7 +686,7 @@ class VideoIngester(BaseIngester):
                     "content": full_transcript[:1000] + "...",  # Return partial
                 }
 
-            content = await self.sanitize_content(full_transcript)
+            content = await self.sanitize_content(full_transcript, is_html=False)
 
             return {
                 "success": True,

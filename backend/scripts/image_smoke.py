@@ -26,8 +26,8 @@ libraries:
               exactly as the OCR path opens uploads, for every accepted format;
               a multi-picture JPEG (MPO) must open, a TIFF must be refused.
   html        bs4 + soupsieve: `.select()` works (soupsieve is imported by
-              `import bs4`, so a broken one stops boot), and bleach.clean gives
-              the pinned output on our call shape.
+              `import bs4`, so a broken one stops boot), and html_to_text
+              (which replaced bleach, #40) gives the pinned text.
   pdf_render  WeasyPrint render with the PRODUCTION url fetcher
               (`checks._block_pdf_network_fetch`) and the embedded brand fonts:
               a valid PDF, the external <img> refused, the data: image served.
@@ -232,9 +232,10 @@ def images():
 
 @check("html")
 def html():
-    import bleach
     import soupsieve
     from bs4 import BeautifulSoup
+
+    from app.utils.html_text import html_to_text
 
     soup = BeautifulSoup(
         "<div><p>one</p><section><p>two</p></section></div>", "html.parser"
@@ -242,9 +243,15 @@ def html():
     assert [p.text for p in soup.select("div > p")] == ["one"]
     assert soup.select_one("section p").text == "two"
 
-    out = bleach.clean("<p>a < b <script>x</script>end</p>", tags=["p"], strip=True)
-    assert out == "<p>a &lt; b xend</p>", out
-    return f"soupsieve {soupsieve.__version__}, bleach {bleach.__version__}"
+    # html_to_text (replaced bleach, #40): script content dropped, entities
+    # decoded, blocks separated, inline markup joined (3.<b>5</b>% stays 3.5%).
+    out = " ".join(
+        html_to_text(
+            "<p>AT&amp;T 3.<b>5</b>%<script>x</script></p><p>next<br/>line</p>"
+        ).split()
+    )
+    assert out == "AT&T 3.5% next line", out
+    return f"soupsieve {soupsieve.__version__}, html_to_text ok"
 
 
 # ── pdf_render ───────────────────────────────────────────────────────────────
