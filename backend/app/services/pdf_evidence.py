@@ -38,10 +38,14 @@ def is_pdf_response(response: httpx.Response) -> bool:
     and case ignored — the corpus has ``application/pdf;charset=utf-8``), or
     the ``%PDF-`` header within the first 1 KB (servers that send
     ``application/octet-stream``; the PDF spec allows leading bytes before the
-    header). Reads ``response.content`` only, never ``.text``."""
+    header). The bytes are sniffed only when the content type is not
+    ``text/*``: an HTML page that merely mentions "%PDF-1.7" near its top
+    must stay HTML. Reads ``response.content`` only, never ``.text``."""
     ctype = response.headers.get("content-type", "").split(";")[0].strip().lower()
     if ctype in _PDF_CONTENT_TYPES:
         return True
+    if ctype.startswith("text/"):
+        return False
     return b"%PDF-" in response.content[:1024]
 
 
@@ -124,7 +128,7 @@ class PDFEvidenceExtractor:
             # Run blocking PDF operations in executor to avoid blocking event
             # loop — serialised module-wide (memory guard 2): pypdf parse RSS
             # is ~75x file size, so concurrent parses are the OOM vector.
-            loop = asyncio.get_event_loop()
+            loop = asyncio.get_running_loop()
 
             queued = loop.time()
             async with _PARSE_SEMAPHORE:

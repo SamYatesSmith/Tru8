@@ -78,6 +78,9 @@ def test_octet_stream_with_pdf_header_within_1kb():
 
 def test_html_is_not_pdf():
     assert not is_pdf_response(_resp(b"<html><p>%PDF mention</p></html>", "text/html"))
+    # Verifier nit: a real HTML page naming the format must not be sniffed.
+    page = b"<html><head><title>Export as %PDF-1.7</title></head></html>"
+    assert not is_pdf_response(_resp(page, "text/html; charset=utf-8"))
     assert not is_pdf_response(_resp(b"<html></html>", None))
 
 
@@ -278,3 +281,23 @@ def test_factcheck_fetch_skips_a_pdf_response():
     svc = factcheck_api.FactCheckAPI.__new__(factcheck_api.FactCheckAPI)
     with patch.object(factcheck_api, "safe_async_client", lambda **kw: client):
         assert asyncio.run(svc._extract_factcheck_text(url)) is None
+
+
+# ── a real PDF through extract_from_bytes, no mocks ──────────────────────────
+
+
+def test_real_pdf_bytes_give_a_page_numbered_match():
+    """Verifier nit: every other test mocks the parse. A hand-written 3-page
+    PDF (the P0.3 fixture) through extract_from_bytes cites page 2."""
+    from tests.unit.test_p0_pdf_metadata import PAGE_TEXT, _pdf
+
+    out = asyncio.run(
+        PDFEvidenceExtractor().extract_from_bytes(
+            _pdf(PAGE_TEXT),
+            "https://example.gov/rainfall",
+            "Annual rainfall in Exampleshire rose to 1200 millimetres in 2025",
+            max_results=1,
+        )
+    )
+    assert len(out) == 1 and out[0]["page_number"] == 2
+    assert "1200 millimetres" in out[0]["text"]

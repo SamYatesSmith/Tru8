@@ -13,8 +13,8 @@ Founder approved 2026-12-04 ("Deploy, then fix #47"): fix, then ONE paid re-reco
 
 ## 1. Design
 1. **`app/utils/url_utils.py`: `is_pdf_url(url) -> bool`** — the URL's PATH ends in `.pdf`, case-insensitive; query and fragment ignored. Replaces the two `endswith(".pdf")` checks (`evidence.py`, `article_reader.py`).
-2. **`pdf_evidence.extract_evidence_from_pdf(url, claim, max_results, *, pdf_bytes: bytes | None = None)`** — when `pdf_bytes` is given, no download: the same 20 MB cap is applied to the bytes, then the same serialised parse. One parse path, one set of guards.
-3. **`_extract_from_page`:** the existing PDF branch becomes `self._pdf_evidence(search_result, claim, pdf_bytes=None)` (body unchanged). After the HTML-path fetch, **before** any HTML extraction: if the response is a PDF — content-type `application/pdf` / `application/x-pdf`, or the body starts with `%PDF-` (servers that send `application/octet-stream`) — return `self._pdf_evidence(search_result, claim, pdf_bytes=response.content)`. No second request (the bytes are in hand; no new cassette key). Logged `[PDF ROUTE] content-type …` so the route is visible.
+2. *(Superseded by §5 item 10: built as a separate `extract_from_bytes` method, not a kwarg.)* **`pdf_evidence.extract_evidence_from_pdf(url, claim, max_results, *, pdf_bytes: bytes | None = None)`** — when `pdf_bytes` is given, no download: the same 20 MB cap is applied to the bytes, then the same serialised parse. One parse path, one set of guards.
+3. **`_extract_from_page`:** the existing PDF branch becomes `self._pdf_evidence(search_result, claim, pdf_bytes=None)` (body unchanged). After the HTML-path fetch, **before** any HTML extraction: if the response is a PDF — content-type `application/pdf` / `application/x-pdf`, or the body starts with `%PDF-` (servers that send `application/octet-stream`; *superseded by §5 item 1 and §7: `%PDF-` within the first 1 KB, sniffed only when the content type is not `text/*`*) — return `self._pdf_evidence(search_result, claim, pdf_bytes=response.content)`. No second request (the bytes are in hand; no new cassette key). Logged `[PDF ROUTE] content-type …` so the route is visible.
 4. **`factcheck_api._extract_factcheck_text`:** skip a response whose content-type is a PDF (returns `None`, the existing "no text" path). One line; same fault shape.
 5. **`RETRIEVAL_CACHE_VERSION` → `2026-12-04b`** (what retrieval gathers changes for these sources).
 
@@ -48,3 +48,15 @@ One commit; `git revert`. No data or migration.
 - Tests: `test_is_pdf_url.py` (12), `services/test_pdf_route.py` (15: content types incl. parameters/case/x-pdf, octet-stream + leading bytes, `.text` never read on a PDF, suffix-less PDF routed with the bytes and no second request, `.pdf?la=fr` takes the download branch, HTML path unchanged, no-match → `None`, over-cap bytes never parsed, bytes + download share the parse semaphore, download follows redirects, fact-check skips a PDF); existing PDF guard + header tests pass (36 total).
 - **Cassette probe** (real `_extract_from_page` under `HttpxCassette` replay, scratchpad `pdf_route_probe.py`): osti → `pdf` p.2, BoE → `pdf` p.3, hklaw → `pdf` p.1; **0 misses, 1 hit each** (no new request).
 - Observed, pre-existing, logged as #50: the PDF text extractor glues words on some PDFs (BoE: "FromSeptembertoOctober2022"). Affects every `.pdf` URL today; its own step.
+
+## 7. Verifier (2026-12-04): PASS WITH NITS — all taken
+Dedent proven mechanical (difflib on the old block minus 4 spaces: only the `client.get` line and the route block differ); exception handling equivalent; cap before the semaphore; tests prove their names (would fail on a re-download, without `follow_redirects`, or without the shared semaphore). Nits taken: (1) bytes are sniffed for `%PDF-` only when the content type is not `text/*` — an HTML page titled "Export as %PDF-1.7" stays HTML (test added); (2) a no-mock test: the P0.3 hand-written 3-page PDF through `extract_from_bytes` cites page 2; (3) superseded lines in §1 marked; (4) `get_running_loop()`. Noted, no action: the HTML-path download stays uncapped (§3).
+
+## 8. Bench (free replay, A/B on an empty Redis DB per run, `main` = `9158c7d`)
+| Claim | `main` | branch |
+|---|---|---|
+| 93DD | drift 16 / 69 hits | drift 16 / 69 |
+| B4A3 (×2) | drift 13 / 48, then 19 / 52 | drift 13 / 48, then 13 / 47 |
+| C1A0-0004 | drift 20 / 39 (bleach) | drift 21 / 37 |
+
+**All three already drift on `main`, with near-identical counts, so the free bench cannot see this change** (93DD is timing-dependent: clean on an earlier `main` control, 16 misses now; B4A3 varies run to run on unchanged code, as CLAUDE.md records). The evidence for the fix is the per-page cassette probe (§6: three `pdf` snippets, 0 misses). Making these three claims measurable again needs the paid re-record (founder approved in principle; priced and asked before it runs).
