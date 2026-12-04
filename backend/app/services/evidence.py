@@ -13,7 +13,8 @@ from app.utils.html_text import html_to_text
 from app.services.search import SearchResult, SearchService
 from app.utils.date_provenance import derive_date_basis
 from app.utils.browser_headers import browser_headers
-from app.utils.url_utils import extract_domain
+from app.utils.url_utils import extract_domain, is_pdf_url
+from app.services.pdf_evidence import is_pdf_response
 from app.utils.domain_status_tracker import get_domain_tracker, DomainStatus
 from app.utils.encoding import fix_mojibake
 from app.utils.page_title import pick_page_title
@@ -416,50 +417,62 @@ class EvidenceExtractor:
             )
             return []
 
+    async def _pdf_evidence(
+        self,
+        search_result: SearchResult,
+        claim: str,
+        pdf_bytes: Optional[bytes] = None,
+    ) -> Optional[EvidenceSnippet]:
+        """Best page-numbered match from a PDF: downloaded here (``.pdf``
+        URLs), or from bytes the HTML fetch already holds when the response
+        turned out to be a PDF (issues log #47). Same snippet either way."""
+        from app.services.pdf_evidence import get_pdf_extractor
+
+        pdf_extractor = get_pdf_extractor()
+        if pdf_bytes is None:
+            pdf_matches = await pdf_extractor.extract_evidence_from_pdf(
+                search_result.url, claim, max_results=1  # Best match only
+            )
+        else:
+            pdf_matches = await pdf_extractor.extract_from_bytes(
+                pdf_bytes, search_result.url, claim, max_results=1
+            )
+
+        if not pdf_matches:
+            logger.warning(f"No relevant content found in PDF: {search_result.url}")
+            return None
+        best_match = pdf_matches[0]
+        return EvidenceSnippet(
+            text=best_match["text"],
+            source=search_result.source,
+            url=search_result.url,
+            title=f"{search_result.title} (p. {best_match['page_number']})",
+            published_date=search_result.published_date,
+            relevance_score=best_match["relevance_score"],
+            metadata={
+                "page_number": best_match["page_number"],
+                "context_before": best_match.get("context_before"),
+                "context_after": best_match.get("context_after"),
+            },
+            content_basis="pdf",
+            # PDFs carry no HTML metadata — engine date, or
+            # suspect when it echoes the URL upload path (the
+            # exact TRU-EC8D-8BC8 source-1 failure shape).
+            date_basis=derive_date_basis(
+                search_result.url, search_result.published_date
+            ),
+        )
+
     async def _extract_from_page(
         self, search_result: SearchResult, claim: str, semaphore: asyncio.Semaphore
     ) -> Optional[EvidenceSnippet]:
         """Extract relevant content from a single page (enhanced for PDFs)"""
         async with semaphore:
             try:
-                # Check if URL is a PDF
-                if search_result.url.lower().endswith(".pdf"):
-                    from app.services.pdf_evidence import get_pdf_extractor
-
-                    pdf_extractor = get_pdf_extractor()
-
-                    # Extract PDF evidence with page numbers
-                    pdf_matches = await pdf_extractor.extract_evidence_from_pdf(
-                        search_result.url, claim, max_results=1  # Best match only
-                    )
-
-                    if pdf_matches:
-                        best_match = pdf_matches[0]
-                        return EvidenceSnippet(
-                            text=best_match["text"],
-                            source=search_result.source,
-                            url=search_result.url,
-                            title=f"{search_result.title} (p. {best_match['page_number']})",
-                            published_date=search_result.published_date,
-                            relevance_score=best_match["relevance_score"],
-                            metadata={
-                                "page_number": best_match["page_number"],
-                                "context_before": best_match.get("context_before"),
-                                "context_after": best_match.get("context_after"),
-                            },
-                            content_basis="pdf",
-                            # PDFs carry no HTML metadata — engine date, or
-                            # suspect when it echoes the URL upload path (the
-                            # exact TRU-EC8D-8BC8 source-1 failure shape).
-                            date_basis=derive_date_basis(
-                                search_result.url, search_result.published_date
-                            ),
-                        )
-                    else:
-                        logger.warning(
-                            f"No relevant content found in PDF: {search_result.url}"
-                        )
-                        return None
+                # A URL whose PATH ends in .pdf (query ignored, #47) goes
+                # straight to the streamed, byte-capped PDF download.
+                if is_pdf_url(search_result.url):
+                    return await self._pdf_evidence(search_result, claim)
 
                 # Non-PDF extraction (HTML pages)
                 # Block domains with rate limiting issues
@@ -488,82 +501,105 @@ class EvidenceExtractor:
                     follow_redirects=True,
                     headers=browser_headers(),
                 ) as client:
+                    # The body is read in full here; the client closes before
+                    # any parse, so a PDF waiting for the parse semaphore
+                    # holds no connection.
                     response = await client.get(search_result.url)
-                    response.raise_for_status()
+                response.raise_for_status()
 
-                    if response.status_code != 200:
-                        return None
+                if response.status_code != 200:
+                    return None
 
-                    # Extract main content
-                    content = self._extract_main_content(
-                        response.text, search_result.url
+                # A PDF whose URL did not say so (content type or %PDF-
+                # header; issues log #47) — its bytes used to go down the
+                # HTML path and reach the model as text. Routed to the PDF
+                # extractor with the bytes in hand: no second request.
+                if is_pdf_response(response):
+                    logger.info(
+                        f"[PDF ROUTE] {response.headers.get('content-type', '?')} "
+                        f"at a non-.pdf URL: {search_result.url}"
                     )
-                    domain = extract_domain(search_result.url, fallback="unknown")
-
-                    _fell_back_to_snippet = False
-                    if not content:
-                        # Track as JS-required (page loaded but no content extracted)
-                        try:
-                            get_domain_tracker().record_access_result(
-                                domain,
-                                DomainStatus.JS_REQUIRED,
-                                {"reason": "empty_extraction"},
-                            )
-                        except Exception:
-                            pass
-                        # Fallback to search snippet if extraction fails
-                        content = search_result.snippet
-                        _fell_back_to_snippet = True
-                    else:
-                        # Track successful extraction
-                        try:
-                            get_domain_tracker().record_access_result(
-                                domain, DomainStatus.ACCESSIBLE
-                            )
-                        except Exception:
-                            pass
-
-                    # Find most relevant snippet (now async for semantic extraction)
-                    snippet_text = await self._find_relevant_snippet(content, claim)
-
-                    if not snippet_text:
-                        return None
-
-                    # Calculate relevance score
-                    relevance_score = self._calculate_relevance(snippet_text, claim)
-
-                    # F2: the page's own declared date beats the search
-                    # engine's guess — engines sometimes synthesise dates from
-                    # URL upload paths. HTML is already in memory, no extra
-                    # fetch (same seam as the title preference below).
-                    page_date = self._extract_date_from_html(response.text)
-                    published_date = page_date or search_result.published_date
-                    date_basis = derive_date_basis(
-                        search_result.url, search_result.published_date, page_date
-                    )
-                    if page_date:
-                        logger.debug(
-                            f"Using page-declared date: {page_date} for {search_result.url}"
+                    try:
+                        get_domain_tracker().record_access_result(
+                            extract_domain(search_result.url, fallback="unknown"),
+                            DomainStatus.ACCESSIBLE,
                         )
-
-                    # Prefer the page's own (complete) title over the search
-                    # provider's — which Google/Serper truncate with an ellipsis.
-                    # HTML is already in memory; no extra fetch.
-                    page_title = self._extract_title_from_html(
-                        response.text, search_result.url
+                    except Exception:
+                        pass
+                    return await self._pdf_evidence(
+                        search_result, claim, pdf_bytes=response.content
                     )
 
-                    return EvidenceSnippet(
-                        text=snippet_text,
-                        source=search_result.source,
-                        url=search_result.url,
-                        title=page_title or search_result.title,
-                        published_date=published_date,
-                        relevance_score=relevance_score,
-                        content_basis="snippet" if _fell_back_to_snippet else "full",
-                        date_basis=date_basis,
-                        _full_text=content if not _fell_back_to_snippet else None,
+                # Extract main content
+                content = self._extract_main_content(
+                    response.text, search_result.url
+                )
+                domain = extract_domain(search_result.url, fallback="unknown")
+
+                _fell_back_to_snippet = False
+                if not content:
+                    # Track as JS-required (page loaded but no content extracted)
+                    try:
+                        get_domain_tracker().record_access_result(
+                            domain,
+                            DomainStatus.JS_REQUIRED,
+                            {"reason": "empty_extraction"},
+                        )
+                    except Exception:
+                        pass
+                    # Fallback to search snippet if extraction fails
+                    content = search_result.snippet
+                    _fell_back_to_snippet = True
+                else:
+                    # Track successful extraction
+                    try:
+                        get_domain_tracker().record_access_result(
+                            domain, DomainStatus.ACCESSIBLE
+                        )
+                    except Exception:
+                        pass
+
+                # Find most relevant snippet (now async for semantic extraction)
+                snippet_text = await self._find_relevant_snippet(content, claim)
+
+                if not snippet_text:
+                    return None
+
+                # Calculate relevance score
+                relevance_score = self._calculate_relevance(snippet_text, claim)
+
+                # F2: the page's own declared date beats the search
+                # engine's guess — engines sometimes synthesise dates from
+                # URL upload paths. HTML is already in memory, no extra
+                # fetch (same seam as the title preference below).
+                page_date = self._extract_date_from_html(response.text)
+                published_date = page_date or search_result.published_date
+                date_basis = derive_date_basis(
+                    search_result.url, search_result.published_date, page_date
+                )
+                if page_date:
+                    logger.debug(
+                        f"Using page-declared date: {page_date} for {search_result.url}"
                     )
+
+                # Prefer the page's own (complete) title over the search
+                # provider's — which Google/Serper truncate with an ellipsis.
+                # HTML is already in memory; no extra fetch.
+                page_title = self._extract_title_from_html(
+                    response.text, search_result.url
+                )
+
+                return EvidenceSnippet(
+                    text=snippet_text,
+                    source=search_result.source,
+                    url=search_result.url,
+                    title=page_title or search_result.title,
+                    published_date=published_date,
+                    relevance_score=relevance_score,
+                    content_basis="snippet" if _fell_back_to_snippet else "full",
+                    date_basis=date_basis,
+                    _full_text=content if not _fell_back_to_snippet else None,
+                )
 
             except httpx.TimeoutException:
                 logger.warning(f"Timeout fetching evidence from: {search_result.url}")

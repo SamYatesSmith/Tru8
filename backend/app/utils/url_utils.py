@@ -48,3 +48,18 @@ def extract_domain(url: str, fallback: str = "") -> str:
     except Exception as e:
         logger.warning(f"Failed to extract domain from URL '{url}': {e}")
         return fallback
+
+
+def is_pdf_url(url: str) -> bool:
+    """True when the URL's PATH ends in ``.pdf`` (any case); the query and
+    fragment are ignored. ``url.lower().endswith(".pdf")`` missed
+    ``…summary.pdf?la=fr`` and sent the PDF down the HTML path, its bytes
+    reaching the model as text (issues log #47). A PDF served with no
+    ``.pdf`` in its URL at all is caught after the fetch, by content type
+    (``EvidenceExtractor._extract_from_page``)."""
+    if not url:
+        return False
+    try:
+        return urlparse(url).path.lower().endswith(".pdf")
+    except ValueError:
+        return False

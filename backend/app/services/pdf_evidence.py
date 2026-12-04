@@ -29,6 +29,21 @@ logger = logging.getLogger(__name__)
 MAX_PDF_BYTES = 20 * 1024 * 1024
 _PARSE_SEMAPHORE = asyncio.Semaphore(1)
 
+_PDF_CONTENT_TYPES = frozenset(("application/pdf", "application/x-pdf"))
+
+
+def is_pdf_response(response: httpx.Response) -> bool:
+    """A fetched response that IS a PDF, whatever its URL says (issues log
+    #47): content type ``application/pdf`` / ``application/x-pdf`` (parameters
+    and case ignored — the corpus has ``application/pdf;charset=utf-8``), or
+    the ``%PDF-`` header within the first 1 KB (servers that send
+    ``application/octet-stream``; the PDF spec allows leading bytes before the
+    header). Reads ``response.content`` only, never ``.text``."""
+    ctype = response.headers.get("content-type", "").split(";")[0].strip().lower()
+    if ctype in _PDF_CONTENT_TYPES:
+        return True
+    return b"%PDF-" in response.content[:1024]
+
 
 class PDFEvidenceExtractor:
     """Extract evidence from PDFs with page-level precision"""
@@ -40,25 +55,22 @@ class PDFEvidenceExtractor:
     async def extract_evidence_from_pdf(
         self, url: str, claim: str, max_results: int = 3
     ) -> List[Dict[str, Any]]:
-        """
-        Extract relevant evidence snippets from PDF with page numbers.
-
-        Args:
-            url: PDF URL
-            claim: Claim text to search for
-            max_results: Maximum number of snippets to return
-
-        Returns:
-            List of evidence dictionaries with page_number metadata
-        """
+        """Download a PDF (streamed, hard byte cap) and return the evidence
+        snippets that match ``claim``, with page numbers. ``[]`` on any
+        failure: the caller treats that as no PDF evidence."""
         try:
-            # Download PDF — streamed, hard byte cap (memory guard 1)
             logger.info(f"Downloading PDF: {url}")
             # Same identification as the HTML evidence fetch — a PDF host that
             # rejects "python-httpx/<version>" blocks us just as readily, and a
             # blocked primary-source PDF is a silently lost citation.
+            # follow_redirects (2026-12-04, PDF detection design): httpx does
+            # not follow by default and raise_for_status raises on a 3xx, so
+            # every .pdf URL that redirected (http->https, CDN) returned []
+            # silently. safe_async_client still validates every hop.
             async with safe_async_client(
-                timeout=self.timeout, headers=binary_fetch_headers()
+                timeout=self.timeout,
+                follow_redirects=True,
+                headers=binary_fetch_headers(),
             ) as client:
                 async with client.stream("GET", url) as response:
                     response.raise_for_status()
@@ -78,15 +90,47 @@ class PDFEvidenceExtractor:
                                 f"{MAX_PDF_BYTES}-byte cap mid-stream: {url}"
                             )
                             return []
+        except UnsafeUrlError as e:
+            logger.warning(f"[URL LEDGER] dropped stage=unsafe_url url={url} reason={e}")
+            return []
+        except httpx.HTTPStatusError as e:
+            # A8b: recoverable, caller treats [] as no PDF evidence available
+            logger.warning(f"Failed to download PDF {url}: {e}")
+            return []
+        except Exception as e:
+            # A8b: recoverable, caller treats [] as no PDF evidence available
+            logger.warning(f"PDF extraction error for {url}: {e}")
+            return []
 
-            pdf_bytes = BytesIO(bytes(buf))
+        return await self.extract_from_bytes(bytes(buf), url, claim, max_results)
+
+    async def extract_from_bytes(
+        self, data: bytes, url: str, claim: str, max_results: int = 3
+    ) -> List[Dict[str, Any]]:
+        """Evidence snippets from PDF bytes already in hand — the download
+        path above, and a PDF that arrived on the HTML fetch path because its
+        URL did not say ``.pdf`` (issues log #47). The SAME guards for both:
+        the byte cap (checked before queueing, so oversize bytes never wait
+        for the semaphore) and the module-wide parse semaphore."""
+        if len(data) > MAX_PDF_BYTES:
+            logger.warning(
+                f"[PDF GUARD] skipped PDF exceeding {MAX_PDF_BYTES}-byte cap "
+                f"({len(data)} bytes): {url}"
+            )
+            return []
+        try:
+            pdf_bytes = BytesIO(data)
 
             # Run blocking PDF operations in executor to avoid blocking event
             # loop — serialised module-wide (memory guard 2): pypdf parse RSS
             # is ~75x file size, so concurrent parses are the OOM vector.
             loop = asyncio.get_event_loop()
 
+            queued = loop.time()
             async with _PARSE_SEMAPHORE:
+                waited = loop.time() - queued
+                if waited >= 1:
+                    logger.info(f"[PDF GUARD] parse waited {waited:.1f}s: {url}")
                 # Extract metadata (blocking operation)
                 metadata = await loop.run_in_executor(
                     None, self._extract_pdf_metadata, pdf_bytes
@@ -108,13 +152,6 @@ class PDFEvidenceExtractor:
             # Return top matches
             return matches[:max_results]
 
-        except UnsafeUrlError as e:
-            logger.warning(f"[URL LEDGER] dropped stage=unsafe_url url={url} reason={e}")
-            return []
-        except httpx.HTTPStatusError as e:
-            # A8b: recoverable, caller treats [] as no PDF evidence available
-            logger.warning(f"Failed to download PDF {url}: {e}")
-            return []
         except Exception as e:
             # A8b: recoverable, caller treats [] as no PDF evidence available
             logger.warning(f"PDF extraction error for {url}: {e}")

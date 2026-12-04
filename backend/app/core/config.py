@@ -472,7 +472,8 @@ class Settings(BaseSettings):
     # retrieval gathers** (queries, lanes, windows, filters, blocklist policy).
     # Scope: audit/2026-09-02_pool_quality_gate_scope.md, Piece 3.
     # 2026-12-04: evidence fallback text now via html_to_text (bleach removed).
-    RETRIEVAL_CACHE_VERSION: str = Field("2026-12-04", env="RETRIEVAL_CACHE_VERSION")
+    # 2026-12-04b: PDFs at non-.pdf URLs read as PDFs, not HTML (#47).
+    RETRIEVAL_CACHE_VERSION: str = Field("2026-12-04b", env="RETRIEVAL_CACHE_VERSION")
 
     # Fetch-phase deadline (2026-09-02). The per-claim 45 s wait in
     # retrieve.py (RETRIEVE_CLAIM_TIMEOUT_S) cancels the WHOLE web task when

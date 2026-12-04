@@ -194,6 +194,13 @@ class FactCheckAPI:
             async with safe_async_client(timeout=10.0, follow_redirects=True) as client:
                 response = await client.get(url)
                 response.raise_for_status()
+                # A PDF is not article HTML: its bytes would reach the model
+                # as text (issues log #47). No text, the existing fallback.
+                from app.services.pdf_evidence import is_pdf_response
+
+                if is_pdf_response(response):
+                    logger.info(f"[FACTCHECK] PDF response skipped: {url}")
+                    return None
                 content = extractor._extract_main_content(response.text, url)
                 if content and len(content) > 50:
                     # Truncate at word boundary to avoid splitting text mid-word

@@ -31,6 +31,7 @@ from typing import Optional, Tuple
 from app.core.url_safety import UnsafeUrlError, safe_async_client
 
 from app.utils.browser_headers import browser_headers
+from app.utils.url_utils import is_pdf_url
 
 logger = logging.getLogger(__name__)
 
@@ -63,7 +64,7 @@ async def fetch_article_text(url: str) -> Tuple[Optional[str], str, Optional[int
         pipeline text and labels it (§6.4); there is no second fetch
         mechanism and no fragmenting.
     """
-    if not url or url.lower().endswith(".pdf"):
+    if not url or is_pdf_url(url):
         return None, "failed", None
 
     try:
